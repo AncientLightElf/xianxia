@@ -8,6 +8,8 @@ export const SPECIES = ['pine', 'oak', 'sakura', 'bamboo', 'palm', 'rock'] as co
 export type Species = (typeof SPECIES)[number];
 /** x, y, z, scale, yaw, tint. The integer part of the tint selects a foliage palette. */
 export const SCATTER_STRIDE = 6;
+/** Stable name of anything rooted in the world; coordinates never move between sessions or detail levels. */
+export const nodeKey = (x: number, z: number): string => `${Math.round(x * 10)},${Math.round(z * 10)}`;
 export type Scatter = Record<Species, Float32Array>;
 
 /** Trunk radius at scale 1; zero disables collision. */

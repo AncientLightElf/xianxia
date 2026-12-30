@@ -1,7 +1,7 @@
 import { clamp } from './math';
 
 /** Great realms of cultivation, nine stages each. */
-export const REALMS = ['qiCondensation', 'foundation', 'goldenCore', 'nascentSoul', 'spiritSevering', 'ascension'] as const;
+export const REALMS = ['mortal', 'qiCondensation', 'foundation', 'goldenCore', 'nascentSoul', 'spiritSevering', 'ascension', 'immortal'] as const;
 export type Realm = (typeof REALMS)[number];
 const STAGES = 9;
 const MAX_LEVEL = REALMS.length * STAGES;

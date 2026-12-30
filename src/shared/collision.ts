@@ -1,7 +1,7 @@
 import { tileKey, tileOf } from './config';
 import { LANGYA_FIELD, LANGYA_RUNS } from './langyaField';
 import { STRUCTURES, type Structure } from './layout';
-import { generateScatter, SCATTER_STRIDE, SPECIES, TRUNK_RADIUS, type Scatter } from './scatter';
+import { generateScatter, nodeKey, SCATTER_STRIDE, SPECIES, TRUNK_RADIUS, type Scatter } from './scatter';
 import { generateTile, tileHeight, type TerrainTile } from './terrain';
 
 /** Oriented box whose top may slope along its local X axis, so ramps and arches are plain boxes. */
@@ -212,7 +212,14 @@ export class CollisionWorld {
   readonly tiles = new Map<number, WorldTile>();
   private readonly cells = new Map<number, Collider[]>();
   private readonly owned = new Map<number, Collider[]>();
+  /** Colliders added at runtime: buildings and ore deposits. */
+  private readonly objects = new Map<string, Collider[]>();
+  /** Trunks and boulders by node key, so felling one opens the way. */
+  private readonly roots = new Map<number, string[]>();
+  private readonly rooted = new Map<string, Collider>();
   private last: WorldTile | null = null;
+  /** Nodes that are currently harvested stay passable when their tile streams in again. */
+  isGone: (key: string) => boolean = () => false;
 
   constructor(private readonly source: ((tx: number, tz: number) => WorldTile) | null = null) {}
 
@@ -221,6 +228,7 @@ export class CollisionWorld {
     this.removeTile(key);
     this.tiles.set(key, tile);
     const mine: Collider[] = [];
+    const rooted: string[] = [];
     for (const s of tile.structures) mine.push(...structureColliders(s));
     for (const species of SPECIES) {
       const radius = TRUNK_RADIUS[species];
@@ -230,30 +238,75 @@ export class CollisionWorld {
         const r = species === 'rock' ? (scale > 0.9 ? scale * 0.82 : 0) : radius * scale;
         if (r <= 0) continue;
         const y = data[i + 1]!;
-        mine.push({
+        const trunk: Collider = {
           kind: 'cylinder', x: data[i]!, z: data[i + 2]!, r, bottom: y - 1,
           top: y + (species === 'rock' ? scale * 0.75 : 6), blocksCamera: species === 'rock' && scale > 1.3,
-        });
+        };
+        const name = nodeKey(data[i]!, data[i + 2]!);
+        this.rooted.set(name, trunk);
+        rooted.push(name);
+        if (!this.isGone(name)) this.insert(trunk);
       }
     }
-    for (const c of mine) this.forCells(c, (k) => {
+    for (const c of mine) this.insert(c);
+    this.owned.set(key, mine);
+    this.roots.set(key, rooted);
+  }
+
+  /** Clears or restores the collider of a tree or boulder. */
+  setGone(name: string, gone: boolean): void {
+    const c = this.rooted.get(name);
+    if (!c) return;
+    this.evict(c);
+    if (!gone) this.insert(c);
+  }
+
+  /** Adds or replaces something solid that is not part of the generated world. */
+  addObject(id: string, colliders: Collider[]): void {
+    this.removeObject(id);
+    this.objects.set(id, colliders);
+    for (const c of colliders) this.insert(c);
+  }
+
+  removeObject(id: string): void {
+    for (const c of this.objects.get(id) ?? []) this.evict(c);
+    this.objects.delete(id);
+  }
+
+  /** Whether anything solid reaches into an upright cylinder. */
+  occupied(x: number, z: number, r: number, y: number, h: number): boolean {
+    for (let cz = cellOf(z - r); cz <= cellOf(z + r); cz++) for (let cx = cellOf(x - r); cx <= cellOf(x + r); cx++)
+      for (const c of this.cells.get(cellKey(cx, cz)) ?? []) if (c.kind !== 'field' && c.bottom < y + h && (c.kind === 'cylinder' ? c.top : Math.max(c.topA, c.topB)) > y + 0.1 && pushOut(c, { x, z }, y, r, h, 0)) return true;
+    return false;
+  }
+
+  private insert(c: Collider): void {
+    this.forCells(c, (k) => {
       const cell = this.cells.get(k);
       if (cell) cell.push(c);
       else this.cells.set(k, [c]);
     });
-    this.owned.set(key, mine);
   }
 
-  removeTile(key: number): void {
-    if (!this.tiles.delete(key)) return;
-    this.last = null;
-    for (const c of this.owned.get(key) ?? []) this.forCells(c, (k) => {
+  private evict(c: Collider): void {
+    this.forCells(c, (k) => {
       const cell = this.cells.get(k);
       if (!cell) return;
       const at = cell.indexOf(c);
       if (at >= 0) cell.splice(at, 1);
       if (cell.length === 0) this.cells.delete(k);
     });
+  }
+
+  removeTile(key: number): void {
+    if (!this.tiles.delete(key)) return;
+    this.last = null;
+    for (const c of this.owned.get(key) ?? []) this.evict(c);
+    for (const name of this.roots.get(key) ?? []) {
+      this.evict(this.rooted.get(name)!);
+      this.rooted.delete(name);
+    }
+    this.roots.delete(key);
     this.owned.delete(key);
   }
 
