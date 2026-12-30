@@ -54,7 +54,7 @@ export class BeastView extends Steed {
       const [dy, dz] = [lower.position.y + foot.position.y, lower.position.z + foot.position.z];
       return { ...l, upper, lower, foot, level: Math.atan2(dz, -dy) };
     });
-    this.tail = [1, 2, 3].flatMap((i) => this.bones[`tail${i}`] ?? []);
+    this.tail = [1, 2, 3, 4, 5, 6].flatMap((i) => this.bones[`tail${i}`] ?? []);
   }
 
   protected animate(dt: number, speed: number, riding: Riding, grounded: boolean): void {
@@ -87,9 +87,10 @@ export class BeastView extends Steed {
     neck.rotation.x = -0.05 * beat * move + 0.02 * breath - (this.spec.tilt ?? 0) * 0.45;
     head.rotation.x = 0.06 * Math.sin(this.stride * TAU * (rush > 0.5 ? 1 : 2)) * move - 0.02 * breath - (this.spec.tilt ?? 0) * 0.3;
     head.rotation.y = 0.16 * Math.sin(time * 0.43) * Math.sin(time * 0.17) * (1 - move);
+    const supple = Math.min(1, 3 / this.tail.length);
     this.tail.forEach((bone, i) => {
       bone.rotation.y = Math.sin(time * 1.3 - i * 0.7) * lerp(0.12, 0.05, rush);
-      bone.rotation.x = (0.10 * Math.sin(this.stride * TAU - i * 0.8) + 0.12) * rush + 0.10 * Math.sin(time * 1.9 - i) * flight;
+      bone.rotation.x = ((0.10 * Math.sin(this.stride * TAU - i * 0.8) + 0.12) * rush + 0.10 * Math.sin(time * 1.9 - i) * flight) * supple;
     });
     this.beatWings(dt, speed, breath);
   }
@@ -109,6 +110,10 @@ export class BeastView extends Steed {
     wingRight.rotation.set(0, 0.5 * open * flight, -lift);
     wingLeftTip.rotation.set(0, -0.28 * open * flight, tip);
     wingRightTip.rotation.set(0, 0.28 * open * flight, -tip);
+    for (const [name, k] of [['Mid', 0.55], ['Feather', 0.7]] as const) {
+      this.bones[`wingLeft${name}`]?.rotation.set(0, 0, tip * k);
+      this.bones[`wingRight${name}`]?.rotation.set(0, 0, -tip * k);
+    }
     for (const leg of [legLeft, legRight]) if (leg) leg.rotation.x = 0.9 * flight;
   }
 }

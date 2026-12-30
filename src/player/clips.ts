@@ -344,8 +344,8 @@ const POSES: Record<ClipName, { duration: number; keys: number; at: (t: number) 
 /** Bones a technique leaves alone so the character can keep moving underneath it. */
 const LOWER_BODY = /hips|Leg|Foot/;
 
-/** Authors keyframed clips for the hero, whose source model is rigged but ships without animation. */
-export function createPlayerClips(root: Object3D): Record<ClipName, AnimationClip> {
+/** Authors keyframed clips for the hero, whose source model is rigged but ships without animation. `size` fits the hip travel to other builds. */
+export function createPlayerClips(root: Object3D, size = 1): Record<ClipName, AnimationClip> {
   const hips = root.getObjectByName('hips');
   if (!hips) throw new Error('player.glb has no humanoid rig');
   const rest = hips.position.clone();
@@ -367,7 +367,7 @@ export function createPlayerClips(root: Object3D): Record<ClipName, AnimationCli
     });
     if (upperOnly) return new AnimationClip(name, duration, tracks);
     const lift = new Float32Array(times.length * 3);
-    poses.forEach((p, i) => lift.set([rest.x, rest.y + (p.lift ?? 0), rest.z + (p.shift ?? 0)], i * 3));
+    poses.forEach((p, i) => lift.set([rest.x, rest.y + (p.lift ?? 0) * size, rest.z + (p.shift ?? 0) * size], i * 3));
     tracks.push(new VectorKeyframeTrack('hips.position', times, lift));
     return new AnimationClip(name, duration, tracks);
   };

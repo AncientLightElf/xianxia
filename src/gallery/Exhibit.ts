@@ -5,21 +5,23 @@ import { createPlayerClips, type ClipName } from '../player/clips';
 import { HorseView } from '../player/HorseView';
 import { STEEDS } from '../player/mounts';
 import type { Steed } from '../player/Steed';
-import { WyvernView } from '../player/WyvernView';
 import { createCharacter } from '../shared/motor';
 import type { Entry } from './roster';
+import { createSculptClips } from './sculptClips';
 
 export type Move = ClipName | 'bind' | 'joints';
 export const PERSON_MOVES: readonly (readonly [Move, string])[] = [
   ['idle', 'Idle'], ['walk', 'Walk'], ['run', 'Run'], ['jump', 'Jump'], ['fall', 'Fall'], ['strike', 'Strike'], ['wave', 'Qi Slash'], ['meditate', 'Meditate'], ['ride', 'Ride'], ['fly', 'Sword Flight'],
   ['perch', 'Staff Flight'], ['swim', 'Swim'], ['salute', 'Salute'], ['joints', 'Joint Test'], ['bind', 'Bind Pose'],
 ];
-export const BEAST_MOVES: readonly (readonly [Move, string])[] = [['idle', 'Idle'], ['walk', 'Walk'], ['run', 'Run'], ['fly', 'Fly'], ['joints', 'Joint Test'], ['bind', 'Bind Pose']];
+export const BEAST_MOVES: readonly (readonly [Move, string])[] = [['idle', 'Idle'], ['walk', 'Walk'], ['run', 'Run'], ['fly', 'Fly'], ['strike', 'Strike'], ['joints', 'Joint Test'], ['bind', 'Bind Pose']];
 
 /** Seconds each joint takes to bend out and back. */
 const JOINT_TIME = 1.1;
 /** An edge this much longer than sculpted reads as torn cloth. */
 const TORN = 2.5;
+/** Hip height the clips were authored for, in metres. */
+const HERO_HIPS = 1.1;
 const ORIGIN = new Vector3();
 const FLYERS = new Set(['lion', 'roc', 'wraith']);
 
@@ -43,8 +45,9 @@ export class Exhibit {
 
   constructor(readonly entry: Entry, gltf: GLTF, environment: Texture) {
     if (entry.steed === 'horse') this.steed = new HorseView(gltf);
-    else if (entry.steed === 'wraith') this.steed = new WyvernView(gltf);
+    else if (entry.steed === 'wraith') this.steed = new BeastView(gltf, { ...STEEDS.wraith, tilt: 0 }, environment);
     else if (entry.steed) this.steed = new BeastView(gltf, STEEDS[entry.steed], environment);
+    else if (gltf.scene.getObjectByName('foreLeftUpper') && !gltf.scene.getObjectByName('spine1')) this.steed = new BeastView(gltf, { ...STEEDS.wolf, scale: entry.tall ?? 1 }, environment);
     const model = this.steed?.root ?? gltf.scene;
     model.visible = true;
     this.root.add(model);
@@ -62,9 +65,13 @@ export class Exhibit {
       if (!m.map && !m.vertexColors) m.color.set('#a59c8e');
       if (o instanceof SkinnedMesh) this.skins.push(o);
     });
-    if (!this.steed && model.getObjectByName('hips')) {
+    const hips = model.getObjectByName('hips');
+    const clips = this.steed ? null : hips ? createPlayerClips(model, Math.min(1, hips.position.y / HERO_HIPS)) : createSculptClips(model);
+    if (clips) {
       this.mixer = new AnimationMixer(model);
-      for (const [name, clip] of Object.entries(createPlayerClips(model))) this.actions[name as ClipName] = this.mixer.clipAction(clip);
+      this.mixer.timeScale = entry.pace ?? 1;
+      this.person = 'ride' in clips;
+      for (const [name, clip] of Object.entries(clips)) this.actions[name as ClipName] = this.mixer.clipAction(clip);
     }
     this.play('idle');
     this.update(0.02);
@@ -79,15 +86,17 @@ export class Exhibit {
   }
 
   private readonly offset: Vector3;
+  private readonly person: boolean = false;
 
   get rigged(): boolean {
     return this.skins.length > 0;
   }
 
   get moves(): readonly (readonly [Move, string])[] {
-    if (this.mixer) return PERSON_MOVES;
+    if (this.person) return PERSON_MOVES;
+    if (this.mixer) return BEAST_MOVES.filter(([m]) => m === 'joints' || m === 'bind' || this.actions[m]);
     if (!this.steed) return [];
-    return BEAST_MOVES.filter(([m]) => (m !== 'fly' || FLYERS.has(this.entry.steed!)) && (this.rigged || (m !== 'joints' && m !== 'bind')));
+    return BEAST_MOVES.filter(([m]) => m !== 'strike' && (m !== 'fly' || FLYERS.has(this.entry.steed!)));
   }
 
   play(move: Move): void {
@@ -98,7 +107,7 @@ export class Exhibit {
     this.reset();
     const action = this.actions[move];
     // Techniques only move the arms, so they are shown on top of the idle stance.
-    if (move === 'strike' || move === 'wave') {
+    if (this.person && (move === 'strike' || move === 'wave')) {
       this.actions.idle!.reset().setEffectiveWeight(0.05).play();
       action!.reset().setEffectiveWeight(1).play();
     } else action?.reset().setEffectiveWeight(1).play();
@@ -116,7 +125,7 @@ export class Exhibit {
     if (this.move === 'joints') this.bend();
     else if (this.move !== 'bind') {
       this.mixer?.update(dt);
-      this.drive(dt);
+      this.drive(dt * (this.steed ? this.entry.pace ?? 1 : 1));
     }
   }
 

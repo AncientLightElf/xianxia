@@ -12,7 +12,7 @@ def body(cx,hip,sp,ch,uc,nk,hd,hz,ra,la,rl,ll):
         for n,v in zip(('UpperLeg','LowerLeg','Foot'),l): j[s+n]=v
     return j
 RIGS=dict(
- qinglan_concept=dict(h=2.0,j=body(0,.57,.625,.69,.755,.81,.845,.02,[(-.085,.785),(-.165,.68),(-.235,.575)],[(.085,.785),(.165,.68),(.235,.575)],[(-.05,.55),(-.07,.31),(-.09,.06)],[(.05,.55),(.07,.31),(.09,.06)]),hang=('pouch','jade'),rigid={}),
+ qinglan_concept=dict(h=2.0,j=body(0,.57,.625,.69,.755,.81,.845,.02,[(-.085,.785),(-.165,.68),(-.235,.575)],[(.085,.785),(.165,.68),(.235,.575)],[(-.05,.55),(-.07,.31),(-.09,.06)],[(.05,.55),(.07,.31),(.09,.06)]),hang=('pouch','jade'),rigid={},hem=.225),
  oath_4=dict(h=2.0,j=body(0,.57,.625,.69,.76,.83,.86,.03,[(-.1,.795),(-.155,.645),(-.19,.525)],[(.1,.795),(.14,.64),(.172,.51)],[(-.055,.54),(-.1,.31),(-.15,.07)],[(.06,.54),(.1,.31),(.14,.07)]),hang=(),rigid=dict(steel='rightHand',grip='rightHand')),
  wb_shadow_sword_lord=dict(h=2.12,j=body(.015,.55,.61,.68,.75,.81,.84,.04,[(-.085,.775),(-.135,.63),(-.15,.5)],[(.125,.775),(.17,.64),(.177,.5)],[(-.045,.53),(-.09,.3),(-.15,.07)],[(.07,.53),(.11,.3),(.12,.07)]),hang=(),rigid=dict(gold='upperChest')),
  wb_rogue_swordmaster=dict(h=2.1,j=body(.015,.53,.585,.65,.72,.78,.82,.05,[(-.11,.745),(-.145,.585),(-.145,.47)],[(.115,.745),(.155,.57),(.175,.46)],[(-.05,.5),(-.105,.25),(-.13,.06)],[(.065,.5),(.11,.25),(.12,.06)]),hang=('gourd',),rigid=dict(steel='chest',grip='chest')))
@@ -62,7 +62,10 @@ def run(n):
     far=np.minimum(*[np.min([np.linalg.norm(p-(J[s+'LowerArm']+(J[s+'Hand']-J[s+'LowerArm'])*u),axis=1) for u in np.linspace(0,1.3,8)],0) for s in('left','right')])
     drape=np.isin(lab,['skirt','trim','belt','sash','robe','panel','gold','straw'] if n!='myth_mirror' else ['skirt','tag'])&(y<hipy)&(far>.045)
     if n=='myth_mirror': drape|=(lab=='robe')&(y<hipy)&(abs(x)<.11)      # the wide sleeves stay with the arms
-    cloth(drape,.8); cloth(np.isin(lab,R['hang']),.35)
+    cloth(drape,.8)
+    if 'hem' in R:                       # thighs hidden by the skirt move exactly like it, so they never poke through
+        under=(y<hipy)&(far>.045)&(abs(x)<.16)&~np.isin(lab,['hair',*R['hang']]); own=w.copy(); cloth(under,1); low=under&~drape; k=(ss(R['hem']-.03,R['hem']+.02,y))[:,None]; w[low]=(w*k+own*(1-k))[low]
+    cloth(np.isin(lab,R['hang']),.35)
     hard=np.zeros(len(p),bool)
     m=lab=='hair'; h=ss(J['neck'][1]-.13,J['neck'][1]+.0,y[m]); w[m]=0; w[m,bi['head']]=h; w[m,bi['upperChest']]=1-h
     m=lab=='cape'; h=ss(hipy-.1,hipy+.12,y[m]); w[m]=0; w[m,bi['chest']]=h; w[m,bi['hips']]=1-h
