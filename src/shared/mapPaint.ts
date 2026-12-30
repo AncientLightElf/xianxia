@@ -28,7 +28,7 @@ export function mapColor(biome: Biome, height: number, grass: number, path: numb
   const light = clamp(0.98 - slopeSum / 210, 0.42, 1.36);
   const [bare, lush] = LAND[biome];
   let c = mix(bare, lush, grass);
-  c = mix(c, HIGH[biome], clamp((height - 34) / 110, 0, 1));
+  c = mix(c, HIGH[biome], clamp((height - 95) / 170, 0, 1));
   if (biome !== 'snow' && biome !== 'ash') c = mix(BEACH, c, clamp((height - 0.8) / 1.6, 0, 1));
   return [c[0] * light, c[1] * light, c[2] * light];
 }

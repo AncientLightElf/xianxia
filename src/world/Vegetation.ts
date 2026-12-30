@@ -7,13 +7,13 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, noise2 } from '../shared/math';
 import { tileKey, TILE_SIZE } from '../shared/config';
 import { SCATTER_STRIDE, SPECIES, type Species } from '../shared/scatter';
-import { glslColor, glslVec, mood, sharedUniforms } from './atmosphere';
+import { OUTPUT_GLSL, glslColor, glslVec, mood, sharedUniforms } from './atmosphere';
 import type { StreamedTile, TileLayer } from './TileStreamer';
 
 type TreeSpecies = Exclude<Species, 'rock'>;
 const TREES = SPECIES.filter((s): s is TreeSpecies => s !== 'rock');
 type Range = readonly [Color, Color];
-/** Leaf tints per palette: lush, autumn, frost, scorched. */
+/** Leaf tints per palette: lush, autumn, frost, scorched, cinder. */
 const TINTS: Record<TreeSpecies, readonly Range[]> = {
   pine: [
     [new Color('#7fb07a'), new Color('#b4d08f')], [new Color(0.62, 0.62, 0.3), new Color(0.9, 0.7, 0.3)],
@@ -31,7 +31,7 @@ const TINTS: Record<TreeSpecies, readonly Range[]> = {
   palm: [[new Color(0.42, 0.5, 0.3), new Color(0.72, 0.72, 0.4)]],
 };
 
-const ROCK_TONE = [new Color(1, 1, 1), new Color(1.05, 0.9, 0.78), new Color(1.35, 1.45, 1.7), new Color(0.98, 0.56, 0.4)] as const;
+const ROCK_TONE = [new Color(1, 1, 1), new Color(1.05, 0.9, 0.78), new Color(1.35, 1.45, 1.7), new Color(0.98, 0.56, 0.4), new Color(0.3, 0.27, 0.28)] as const;
 
 export interface VegetationSettings {
   /** Distance at which full meshes give way to impostors. */
@@ -186,12 +186,12 @@ export class Vegetation implements TileLayer {
         const t = data[o + 5]! - palette;
         const c = lod.tints.array;
         if (tint) {
-          const [a, b] = tint[palette] ?? tint[0]!;
+          const [a, b] = tint[Math.min(palette, 3)] ?? tint[0]!;
           c[at * 3] = a.r + (b.r - a.r) * t;
           c[at * 3 + 1] = a.g + (b.g - a.g) * t;
           c[at * 3 + 2] = a.b + (b.b - a.b) * t;
         } else {
-          const tone = ROCK_TONE[palette]!;
+          const tone = ROCK_TONE[palette] ?? ROCK_TONE[0];
           const shade = 0.8 + t * 0.4;
           c[at * 3] = tone.r * shade;
           c[at * 3 + 1] = tone.g * shade;
@@ -396,9 +396,7 @@ function bakeImpostor(renderer: WebGLRenderer, parts: { geometry: BufferGeometry
         float sun = clamp( 0.35 + vLight.x * 0.45 + vLight.z * 0.35, 0.0, 1.0 ) * smoothstep( 0.1, 0.9, vLight.y );
         vec3 light = mix( ${glslColor(mood.groundLight)}, ${glslColor(mood.skyLight)}, 0.35 + 0.5 * vLight.y ) * ${(mood.ambient / Math.PI).toFixed(3)} + ${glslColor(mood.sunLight)} * sun * ${(mood.sunIntensity / Math.PI).toFixed(3)} + ${glslColor(mood.through)} * 0.12;
         gl_FragColor = vec4( c.rgb / max( c.a, 0.4 ) * vTint * light, 1.0 );
-        #include <fog_fragment>
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
+        ${OUTPUT_GLSL}
       }`,
   });
   material.uniforms.map = { value: target.texture };

@@ -1,4 +1,4 @@
-import { GRID_STEP, TILE_CELLS, TILE_ROW, TILE_SIZE, WORLD_SEED } from './config';
+import { GRID_STEP, TILE_CELLS, tileOf, TILE_ROW, TILE_SIZE, WORLD_SEED } from './config';
 import { islandsNear, landAt, VOLCANO, type Biome } from './islands';
 import { BAMBOO_GROVE, PADS, SPAWN, STRUCTURES } from './layout';
 import { fbm, mulberry32, smoothstep } from './math';
@@ -14,8 +14,8 @@ export type Scatter = Record<Species, Float32Array>;
 export const TRUNK_RADIUS: Record<Species, number> = { pine: 0.34, oak: 0.38, sakura: 0.36, bamboo: 0, palm: 0.26, rock: 0 };
 
 /** Foliage palettes, in the order the renderer lists its colours. */
-const enum Palette { Lush, Autumn, Frost, Scorched }
-const PALETTE: Record<Biome, Palette> = { meadow: Palette.Lush, blossom: Palette.Lush, tropic: Palette.Lush, autumn: Palette.Autumn, snow: Palette.Frost, ash: Palette.Scorched, desert: Palette.Scorched };
+const enum Palette { Lush, Autumn, Frost, Scorched, Cinder }
+const PALETTE: Record<Biome, Palette> = { meadow: Palette.Lush, blossom: Palette.Lush, tropic: Palette.Lush, autumn: Palette.Autumn, snow: Palette.Frost, ash: Palette.Cinder, desert: Palette.Scorched };
 /** Relative tree cover outside the valley. */
 const COVER: Record<Biome, number> = { meadow: 1, snow: 0.55, ash: 0.1, desert: 0.03, autumn: 0.85, blossom: 0.5, tropic: 0.95 };
 
@@ -33,7 +33,7 @@ export function generateScatter(tile: TerrainTile): Scatter {
   const palette = PALETTE[biome];
   const barren = biome === 'ash' || biome === 'desert';
   const inReach = (x: number, z: number, r: number): boolean => x + r > ox && x - r < ox + TILE_SIZE && z + r > oz && z - r < oz + TILE_SIZE;
-  const structures = STRUCTURES.map((s) => ({ x: s.x, z: s.z, r: Math.max(s.w, s.d) * 0.62 + 2.4 })).filter((s) => inReach(s.x, s.z, s.r));
+  const structures = STRUCTURES.filter((s) => s.kind !== 'isle').map((s) => ({ x: s.x, z: s.z, r: Math.max(s.w, s.d) * 0.62 + 2.4 })).filter((s) => inReach(s.x, s.z, s.r));
   const pads = PADS.filter((p) => inReach(p.x, p.z, p.r));
   const blocked = (x: number, z: number): boolean =>
     structures.some((s) => Math.hypot(s.x - x, s.z - z) < s.r) || (Math.hypot(SPAWN.x - x, SPAWN.z - z) < 22 && Math.abs(SPAWN.x - x) < 9);
@@ -68,7 +68,7 @@ export function generateScatter(tile: TerrainTile): Scatter {
           continue;
         }
       }
-      if (shore || y > 190) continue;
+      if (shore || y > 270) continue;
       if (ny < 0.72) {
         // Shrubs and stunted trees cling to ledges.
         if (ny < 0.2 || (barren && kind > 0.12) || pick > 0.7 * smoothstep(-0.3, 0.12, fbm(x * 0.03, z * 0.03, 2, WORLD_SEED + 121))) continue;
@@ -110,6 +110,18 @@ export function generateScatter(tile: TerrainTile): Scatter {
       if (kind < pines) out.pine.push(x, y - 0.2, z, 0.62 + size * 0.62, yaw, tint);
       else out.oak.push(x, y - 0.12, z, 0.75 + size * 0.7, yaw, tint);
     }
+
+  for (const isle of STRUCTURES) {
+    if (isle.kind !== 'isle' || tileOf(isle.x) !== tile.tx || tileOf(isle.z) !== tile.tz) continue;
+    const seed = mulberry32(isle.n * 977);
+    for (let k = 0; k < isle.w * 0.55; k++) {
+      const [a, d, size, kind] = [seed() * Math.PI * 2, (0.24 + 0.62 * Math.sqrt(seed())) * (isle.w / 2), seed(), seed()];
+      const at = [isle.x + Math.cos(a) * d, isle.y! - 0.1, isle.z + Math.sin(a) * d] as const;
+      if (kind < 0.42) out.sakura.push(...at, 0.7 + size * 0.5, a, size + palette);
+      else if (kind < 0.7) out.pine.push(...at, 0.5 + size * 0.4, a, size + palette);
+      else out.rock.push(...at, 0.4 + size * 0.8, a, size + palette);
+    }
+  }
 
   return Object.fromEntries(SPECIES.map((s) => [s, Float32Array.from(out[s])])) as Scatter;
 }

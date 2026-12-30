@@ -106,6 +106,13 @@ export function structureColliders(s: PlacedStructure): Collider[] {
     case 'golem':
       cylinder(0, 0, 1.2, -0.5, 4.2);
       break;
+    case 'isle': {
+      const r = s.w / 2;
+      cylinder(0, 0, r * 0.9, -3.5, 0);
+      cylinder(0, 0, r * 0.55, -r * 0.9, -3);
+      cylinder(0, 0, 2.4, 0, 3.4);
+      break;
+    }
     case 'boat':
       box(0, 0, s.w / 2, s.d / 2 - 0.6, -0.4, 0.28, 0.28, 0, false);
       break;

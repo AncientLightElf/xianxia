@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <title>Immortal Realms</title>
-    <meta name="claude:search" content="Immortal Realms, a browser xianxia cultivation game in 3D. Walk, sprint, jump, swim, ride a horse and meditate across a 10 km archipelago of karst, snow, desert, volcanic and cherry blossom islands. Playable with touch joystick or keyboard and mouse. Phase 1 world foundation." />
+    <meta name="claude:search" content="Immortal Realms, a browser xianxia cultivation game in 3D. Create a cultivator, fly on a sword, ride, swim and meditate across a mountainous 10 km archipelago of karst, snow, desert, volcanic and cherry blossom islands. Playable with touch joystick or keyboard and mouse. Phase 1 world foundation." />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#1b1a26" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -23,16 +23,18 @@
           <span id="mini-guide" hidden></span>
           <svg id="mini-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 16 17l-6-3.500L4 17Z" /></svg>
         </button>
+        <p id="clock"></p>
+        <p id="temperature"></p>
         <p id="region"></p>
         <p id="coords"></p>
       </section>
 
       <section class="status">
-        <div class="plate"><strong id="name">Wang Lin</strong><div class="bar"><i id="bar-health"></i></div></div>
+        <div class="plate"><strong><span id="name"></span> <em id="level"></em></strong><div class="bar"><i id="bar-health"></i></div></div>
         <nav>
-          <button id="btn-map" class="round" data-icon="map" data-label="map"></button>
-          <button id="btn-settings" class="round" data-icon="settings" data-label="settings"></button>
-          <button id="btn-fullscreen" class="round" data-icon="fullscreen" data-label="fullscreen"></button>
+          <button id="btn-settings" class="round" data-icon="list" data-label="settings"></button>
+          <button id="btn-lobby" class="round" data-icon="house" data-label="lobby"></button>
+          <button id="btn-cultivation" class="round lotus" data-icon="lotus" data-label="cultivation"></button>
         </nav>
         <div class="quest"><strong><span data-t="explore"></span> <em id="quest-count"></em></strong><p id="quest-text"></p></div>
       </section>
@@ -40,19 +42,32 @@
       <section class="vitals">
         <div id="ring-health" class="ring" data-icon="heart" role="meter" aria-valuemin="0" aria-valuemax="100" data-label="health"></div>
         <div id="ring-stamina" class="ring" data-icon="bolt" role="meter" aria-valuemin="0" aria-valuemax="100" data-label="stamina"></div>
+        <div id="ring-qi" class="ring" data-icon="drop" role="meter" aria-valuemin="0" aria-valuemax="100" data-label="qi"></div>
+        <button id="btn-map" class="round big" data-icon="map" data-label="map"></button>
       </section>
 
       <div id="stick-zone"><div id="stick"><div id="knob"></div></div></div>
 
-      <section class="hotbar">
-        <button id="slot-mount" data-icon="mount" disabled><b data-t="mount"></b><kbd>1</kbd></button>
-        <button id="slot-meditate" data-icon="meditate"><b data-t="meditate"></b><kbd>2</kbd></button>
-        <button id="slot-map" data-icon="map"><b data-t="map"></b><kbd>3</kbd></button>
+      <section class="side">
+        <button id="btn-mount" class="dark" data-icon="paw" data-label="mount" disabled></button>
+        <button id="btn-lantern" class="round" data-icon="lantern" data-label="lantern"></button>
+        <button id="btn-salute" class="round" data-icon="smile" data-label="salute"></button>
       </section>
 
+      <section class="hotbar">
+        <button id="slot-wave" data-icon="wave" data-label="wave"><kbd>1</kbd></button>
+        <button id="slot-dash" data-icon="dash" data-label="dash"><kbd>2</kbd></button>
+        <button id="slot-meditate" data-icon="meditate" data-label="meditate"><kbd>3</kbd></button>
+        <button id="slot-recall" data-icon="scroll" data-label="recall"><kbd>4</kbd></button>
+      </section>
+
+      <button id="btn-eye" class="dark" data-icon="eye" data-label="hideHud" aria-pressed="false"></button>
       <section class="actions">
-        <button id="btn-sprint" data-icon="sprint" data-label="sprint" aria-pressed="false"></button>
-        <button id="btn-jump" data-icon="jump" data-label="jump"></button>
+        <button id="btn-fly" class="dark" data-icon="wings" data-label="fly"></button>
+        <button id="btn-sprint" class="dark" data-icon="sprint" data-label="sprint" aria-pressed="false"></button>
+        <button id="btn-jump" class="dark" data-icon="up" data-label="jump"></button>
+        <button id="btn-descend" class="dark" data-icon="down" data-label="descend" hidden></button>
+        <button id="btn-attack" class="dark" data-icon="sword" data-label="attack"></button>
       </section>
 
       <p class="keys" data-t="keys"></p>
@@ -66,23 +81,53 @@
         <button id="map-locate" class="round" data-icon="compass" data-label="locate"></button>
       </div>
 
-      <div id="panel-settings" class="panel" hidden>
-        <div class="sheet">
-          <header><h2 data-t="settings"></h2><button class="round" data-close data-icon="close" data-label="close"></button></header>
+      <div id="panel-cultivation" class="panel" hidden>
+        <div class="sheet narrow">
+          <header><h2 data-t="cultivation"></h2><button class="round" data-close data-icon="close" data-label="close"></button></header>
           <div class="rows">
-            <div class="row"><span data-t="graphics"></span><div class="choice" data-set="quality"><button value="auto" data-t="auto"></button><button value="low" data-t="low"></button><button value="medium" data-t="medium"></button><button value="high" data-t="high"></button><button value="ultra" data-t="ultra"></button></div></div>
-            <div class="row"><span data-t="fps"></span><div class="choice" data-set="fpsCap"><button value="30">30</button><button value="60">60</button></div></div>
-            <div class="row"><span data-t="time"></span><div class="choice" data-set="time"><button value="day" data-t="day"></button><button value="dusk" data-t="dusk"></button></div></div>
-            <div class="row"><span data-t="language"></span><div class="choice" data-set="language"><button value="id">Indonesia</button><button value="en">English</button></div></div>
-            <label class="row"><span data-t="sensitivity"></span><input id="set-sensitivity" type="range" min="0.4" max="2.2" step="0.1" /></label>
-            <label class="row"><span data-t="autoFollow"></span><input id="set-follow" type="checkbox" /></label>
-            <label class="row"><span data-t="perf"></span><input id="set-perf" type="checkbox" /></label>
-            <div class="row"><button id="btn-respawn" class="plain" data-t="respawn"></button></div>
-            <details>
-              <summary data-t="credits"></summary>
-              <p>Horse — MAXDESIGN-3D (CC BY 4.0). School Of Dragons Sand Wraith — SunbeamzDaAnimator (CC BY 4.0). Spirit crane and talisman golem — gaojing-ops, Shan He Xing, made with Tripo Studio (CC BY 4.0). Trees generated with ez-tree by Daniel Greenheck (MIT). All models were simplified, recoloured or re-textured.</p>
-            </details>
+            <p id="realm"></p>
+            <div class="bar qi"><i id="bar-qi"></i></div>
+            <p id="qi-count"></p>
+            <div class="row"><span data-t="qiHere"></span><b id="qi-rate"></b></div>
+            <div class="row"><span data-t="altitude"></span><b id="qi-altitude"></b></div>
+            <p class="hint" data-t="qiHint"></p>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="lobby" hidden>
+      <p class="server" data-t="localWorld"></p>
+      <button id="lobby-settings" class="gear" data-icon="gear" data-label="settings"></button>
+      <div id="roster"></div>
+      <form id="creator" hidden>
+        <label><span data-t="characterName"></span><input id="new-name" autocomplete="off" spellcheck="false" required /></label>
+        <fieldset><legend data-t="robe"></legend><div id="robes"></div></fieldset>
+        <div class="choice"><button type="submit" class="plain primary" data-t="create"></button><button type="button" id="creator-cancel" class="plain" data-t="cancel"></button></div>
+      </form>
+      <div class="corner">
+        <button id="lobby-remove" class="dark" data-icon="trash" data-label="remove"></button>
+        <button id="lobby-fullscreen" class="dark" data-icon="fullscreen" data-label="fullscreen"></button>
+      </div>
+      <button id="lobby-start"><span></span></button>
+    </div>
+
+    <div id="panel-settings" class="panel" hidden>
+      <div class="sheet">
+        <header><h2 data-t="settings"></h2><button class="round" data-close data-icon="close" data-label="close"></button></header>
+        <div class="rows">
+          <div class="row"><span data-t="graphics"></span><div class="choice" data-set="quality"><button value="auto" data-t="auto"></button><button value="low" data-t="low"></button><button value="medium" data-t="medium"></button><button value="high" data-t="high"></button><button value="ultra" data-t="ultra"></button></div></div>
+          <div class="row"><span data-t="fps"></span><div class="choice" data-set="fpsCap"><button value="30">30</button><button value="60">60</button></div></div>
+          <div class="row"><span data-t="time"></span><div class="choice" data-set="time"><button value="day" data-t="day"></button><button value="dusk" data-t="dusk"></button></div></div>
+          <div class="row"><span data-t="language"></span><div class="choice" data-set="language"><button value="id">Indonesia</button><button value="en">English</button></div></div>
+          <label class="row"><span data-t="sensitivity"></span><input id="set-sensitivity" type="range" min="0.4" max="2.2" step="0.1" /></label>
+          <label class="row"><span data-t="autoFollow"></span><input id="set-follow" type="checkbox" /></label>
+          <label class="row"><span data-t="perf"></span><input id="set-perf" type="checkbox" /></label>
+          <div class="row"><button id="btn-fullscreen" class="plain" data-t="fullscreen"></button></div>
+          <details>
+            <summary data-t="credits"></summary>
+            <p>Horse — MAXDESIGN-3D (CC BY 4.0). School Of Dragons Sand Wraith — SunbeamzDaAnimator (CC BY 4.0). Spirit crane and talisman golem — gaojing-ops, Shan He Xing, made with Tripo Studio (CC BY 4.0). Trees generated with ez-tree by Daniel Greenheck (MIT). All models were simplified, recoloured or re-textured.</p>
+          </details>
         </div>
       </div>
     </div>
@@ -94,7 +139,7 @@
         <p><span id="boot-text" data-t="loading">Loading World…</span><output id="boot-percent">0%</output></p>
         <div class="track"><i id="boot-bar"></i></div>
       </div>
-      <button id="boot-enter" hidden></button>
+      <button id="boot-retry" hidden></button>
       <p class="tip" data-t="tip">In this vast world, seek the path of immortality…</p>
     </div>
     <script type="module" src="/src/main.ts"></script>

@@ -3,8 +3,11 @@ import { CollisionWorld, generateWorldTile } from '../src/shared/collision';
 import { TICK_DT, TILE_CELLS, TILE_ROW } from '../src/shared/config';
 import { ISLANDS, landAt } from '../src/shared/islands';
 import { LANDMARKS, PATHS, ROADS, SPAWN, STRUCTURES, samplePolyline } from '../src/shared/layout';
-import { Button, createCharacter, stepCharacter, type CharacterState } from '../src/shared/motor';
+import { cultivationOf, qiForLevel } from '../src/shared/cultivation';
+import { Button, createCharacter, qiRate, stepCharacter, type CharacterState } from '../src/shared/motor';
 import { SPECIES } from '../src/shared/scatter';
+import { baseHeight } from '../src/shared/terrain';
+import { parseRecord } from '../src/persistence/CharacterStore';
 
 const world = new CollisionWorld((tx, tz) => generateWorldTile(tx, tz, 1));
 
@@ -146,6 +149,62 @@ describe('character motor', () => {
     }
   });
 
+  it('flies on the sword, clears mountains and lands unhurt', () => {
+    const s = createCharacter();
+    for (let i = 0; i < 90; i++) stepCharacter(s, { ...idle, buttons: Button.Fly }, world, TICK_DT);
+    expect(s.stance).toBe('flying');
+    for (let i = 0; i < 60 * 40; i++) stepCharacter(s, { ...idle, moveZ: -1, buttons: Button.Jump }, world, TICK_DT);
+    expect(s.y).toBeGreaterThan(200);
+    expect(s.z).toBeLessThan(-400);
+    expect(s.y).toBeGreaterThan(world.heightAt(s.x, s.z));
+    stepCharacter(s, { ...idle, buttons: Button.Fly }, world, TICK_DT);
+    for (let i = 0; i < 60 * 90 && !s.grounded && !s.swimming; i++) stepCharacter(s, idle, world, TICK_DT);
+    expect(s.grounded || s.swimming).toBe(true);
+    expect(s.health).toBe(100);
+  });
+
+  it('never flies through a mountain at low altitude', () => {
+    const s = createCharacter();
+    stepCharacter(s, { ...idle, buttons: Button.Fly }, world, TICK_DT);
+    for (let i = 0; i < 60 * 60; i++) {
+      stepCharacter(s, { ...idle, moveX: Math.sin(i / 400), moveZ: Math.cos(i / 400) }, world, TICK_DT);
+      expect(s.y).toBeGreaterThan(world.heightAt(s.x, s.z));
+    }
+  });
+
+  it('lands on floating isles, which hang clear of the ground', () => {
+    for (const isle of STRUCTURES.filter((q) => q.kind === 'isle')) {
+      for (let a = 0; a < 6; a++) for (const [d, depth] of [[0, 1.7], [0.5, 1.1], [0.95, 0.35]] as const)
+        expect(world.heightAt(isle.x + Math.cos(a) * d * isle.w / 2, isle.z + Math.sin(a) * d * isle.w / 2), `${isle.x},${isle.z}`).toBeLessThan(isle.y! - depth * isle.w / 2);
+      const s = createCharacter();
+      Object.assign(s, { x: isle.x + 6, z: isle.z, y: isle.y! + 12, stance: 'flying', grounded: false });
+      for (let i = 0; i < 240 && s.stance === 'flying'; i++) stepCharacter(s, { ...idle, buttons: Button.Descend }, world, TICK_DT);
+      for (let i = 0; i < 60; i++) stepCharacter(s, idle, world, TICK_DT);
+      expect(s.grounded).toBe(true);
+      expect(s.y).toBeGreaterThan(isle.y! - 0.1);
+    }
+  });
+
+  it('gathers qi while meditating, faster on high ground, and advances in realm', () => {
+    const gain = (y: number): number => qiRate(y);
+    expect(gain(220)).toBeGreaterThan(gain(5) * 3);
+    const s = createCharacter();
+    for (let i = 0; i < 60 * 40; i++) stepCharacter(s, { ...idle, buttons: i === 5 ? Button.Meditate : 0 }, world, TICK_DT);
+    expect(s.stance).toBe('meditating');
+    expect(cultivationOf(s.qi).level).toBeGreaterThan(1);
+    for (let level = 1; level <= 54; level++) expect(cultivationOf(qiForLevel(level)).level).toBe(level);
+  });
+
+  it('dashes forward and respects its cooldown', () => {
+    const s = createCharacter();
+    s.x = 15; s.z = -118; s.y = 6; s.yaw = Math.PI / 2;
+    for (let i = 0; i < 30; i++) stepCharacter(s, idle, world, TICK_DT);
+    const x = s.x;
+    for (let i = 0; i < 30; i++) stepCharacter(s, { ...idle, buttons: i % 2 ? Button.Dash : 0 }, world, TICK_DT);
+    expect(s.x - x).toBeGreaterThan(5);
+    expect(s.x - x).toBeLessThan(11);
+  });
+
   it('cannot walk through the main hall or off the world', () => {
     const s = createCharacter();
     s.x = 15; s.z = -130; s.y = 6;
@@ -159,5 +218,34 @@ describe('character motor', () => {
 
   it('keeps landmarks above water', () => {
     for (const l of LANDMARKS) expect(world.groundAt(l.x, l.z, 100, 0), l.id).toBeGreaterThan(0);
+  });
+});
+
+describe('saved characters', () => {
+  it('accepts first-release saves and rejects damaged ones', () => {
+    const old = { version: 1, name: 'Wang Lin', state: { x: 1, y: 2, z: 3, yaw: 0, health: 90, stamina: 80 }, discovered: ['dock'], savedAt: 5 };
+    expect(parseRecord(old)).toMatchObject({ name: 'Wang Lin', robe: 0, state: { x: 1, qi: 0, stance: 'foot' }, discovered: ['dock'] });
+    expect(parseRecord({ ...old, state: null })?.state).toBeNull();
+    for (const bad of [null, 7, {}, { ...old, version: 9 }, { ...old, state: { ...old.state, x: 'a' } }]) expect(parseRecord(bad)).toBeNull();
+  });
+});
+
+describe('landscape', () => {
+  it('is mostly highland with only occasional beaches', () => {
+    let [land, high, coast, beach] = [0, 0, 0, 0];
+    for (let z = -4600; z < 4600; z += 137) for (let x = -4600; x < 4600; x += 137) {
+      const { inland } = landAt(x, z);
+      if (inland < 10) continue;
+      const h = baseHeight(x, z);
+      if (h < 0) continue;
+      land++;
+      if (h > 30) high++;
+      if (inland < 60) {
+        coast++;
+        if (h < 6) beach++;
+      }
+    }
+    expect(high / land).toBeGreaterThan(0.7);
+    expect(beach / coast).toBeLessThan(0.25);
   });
 });

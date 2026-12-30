@@ -1,5 +1,6 @@
-import { Button, MAX_HEALTH, MAX_STAMINA, type CharacterState } from '../shared/motor';
-import type { InputManager } from '../input/InputManager';
+import { cultivationOf, qiForLevel } from '../shared/cultivation';
+import { Button, MAX_HEALTH, MAX_STAMINA, qiRate, TECHNIQUES, type CharacterState } from '../shared/motor';
+import type { InputManager, UiAction } from '../input/InputManager';
 import type { Settings } from '../persistence/settings';
 import { t, setLanguage, type TextKey } from './i18n';
 import { ICONS } from './icons';
@@ -14,7 +15,9 @@ export interface HudHandlers {
   mapOpened(): void;
   settingsChanged(settings: Settings): void;
   togglePerf(show: boolean): void;
-  respawn(): void;
+  recall(): void;
+  lantern(): void;
+  lobby(): void;
 }
 
 export class Hud {
@@ -29,29 +32,46 @@ export class Hud {
   private readonly toast = $('#toast');
   private readonly mapPanel = $('#panel-map');
   private readonly settingsPanel = $('#panel-settings');
-  private readonly mount = $<HTMLButtonElement>('#slot-mount');
+  private readonly cultivationPanel = $('#panel-cultivation');
+  private readonly panels = [this.mapPanel, this.settingsPanel, this.cultivationPanel];
+  private readonly qiRing = $('#ring-qi');
+  private readonly level = $('#level');
+  private readonly fly = $('#btn-fly');
+  private readonly descend = $('#btn-descend');
+  private readonly wave = $<HTMLButtonElement>('#slot-wave');
+  private readonly dash = $<HTMLButtonElement>('#slot-dash');
+  private readonly mount = $<HTMLButtonElement>('#btn-mount');
   private readonly meditate = $<HTMLButtonElement>('#slot-meditate');
   private toastTimer = 0;
+  private mountReady = false;
   private last = '';
 
   constructor(private readonly settings: Settings, private readonly input: InputManager, private readonly handlers: HudHandlers) {
     for (const el of document.querySelectorAll<HTMLElement>('[data-icon]')) el.insertAdjacentHTML('afterbegin', ICONS[el.dataset.icon as keyof typeof ICONS]);
     setLanguage(settings.language);
 
-    this.tap('#slot-mount', Button.Mount);
-    this.tap('#slot-meditate', Button.Meditate);
-    for (const s of ['#slot-map', '#btn-map', '#minimap']) $(s).addEventListener('click', () => this.toggleMap());
-    $('#btn-settings').addEventListener('click', () => this.toggleSettings());
-    $('#btn-fullscreen').addEventListener('click', () => void toggleFullscreen());
+    for (const [selector, button] of [['#btn-mount', Button.Mount], ['#btn-salute', Button.Salute], ['#slot-wave', Button.Wave], ['#slot-dash', Button.Dash], ['#slot-meditate', Button.Meditate]] as const)
+      $(selector).addEventListener('click', () => this.input.tap(button));
+    const on = (selector: string, action: () => void): void => $(selector).addEventListener('click', action);
+    on('#btn-map', () => this.toggleMap());
+    on('#minimap', () => this.toggleMap());
+    on('#btn-settings', () => this.toggle(this.settingsPanel));
+    on('#lobby-settings', () => this.toggle(this.settingsPanel));
+    on('#btn-cultivation', () => this.toggle(this.cultivationPanel));
+    on('#btn-lobby', handlers.lobby);
+    on('#btn-lantern', handlers.lantern);
+    on('#slot-recall', handlers.recall);
+    on('#btn-eye', () => this.toggleClean());
+    on('#btn-fullscreen', () => void toggleFullscreen());
+    on('#lobby-fullscreen', () => void toggleFullscreen());
     for (const el of document.querySelectorAll('[data-close]')) el.addEventListener('click', () => this.closePanels());
-    this.settingsPanel.addEventListener('pointerdown', (e) => e.target === this.settingsPanel && this.closePanels());
+    for (const p of [this.settingsPanel, this.cultivationPanel]) p.addEventListener('pointerdown', (e) => e.target === p && this.closePanels());
 
-    input.onAction = (action) => {
-      if (action === 'map') this.toggleMap();
-      else if (action === 'settings') this.toggleSettings();
-      else if (action === 'close') this.closePanels();
-      else $<HTMLInputElement>('#set-perf').click();
+    const actions: Record<UiAction, () => void> = {
+      map: () => this.toggleMap(), settings: () => this.toggle(this.settingsPanel), cultivation: () => this.toggle(this.cultivationPanel), close: () => this.closePanels(),
+      recall: handlers.recall, lantern: handlers.lantern, clean: () => this.toggleClean(), perf: () => $<HTMLInputElement>('#set-perf').click(),
     };
+    input.onAction = (action) => actions[action]();
     input.onTouch = () => document.body.classList.add('touch');
     if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
     this.bindSettings();
@@ -61,33 +81,62 @@ export class Hud {
     return !this.mapPanel.hidden;
   }
 
-  show(): void {
-    this.root.hidden = false;
+  show(visible: boolean): void {
+    this.closePanels();
+    this.root.hidden = !visible;
+  }
+
+  setName(name: string): void {
+    $('#name').textContent = name;
   }
 
   setMountReady(): void {
-    this.mount.disabled = false;
+    this.mountReady = true;
+    this.last = '';
   }
 
-  update(s: CharacterState, region: TextKey): void {
+  update(s: CharacterState, region: TextKey, temperature: number): void {
     // Touch the DOM only when something visible changed.
-    const [hp, sp] = [Math.round(s.health), Math.round(s.stamina)];
+    const { level, realm, stage, progress } = cultivationOf(s.qi);
+    const [hp, sp, qp] = [Math.round(s.health), Math.round(s.stamina), Math.round(progress * 100)];
+    const cooling = [s.waveCooldown / TECHNIQUES.wave.cooldown, s.dashCooldown / TECHNIQUES.dash.cooldown].map((c) => Math.ceil(c * 24) / 24);
     const at = `${Math.round(s.x)}, ${Math.round(s.z)}`;
-    const key = `${at}|${hp}|${sp}|${s.stance}|${s.exhausted}|${s.swimming}|${region}|${this.settings.language}`;
+    const now = new Date();
+    const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const reading = this.cultivationPanel.hidden ? '' : `${s.qi.toFixed(0)} ${s.y.toFixed(0)}`;
+    const key = [at, hp, sp, qp, level, s.stance, s.exhausted, s.swimming, region, temperature, clock, reading, this.settings.language, ...cooling].join('|');
     if (key === this.last) return;
     this.last = key;
     this.health.style.transform = `scaleX(${hp / MAX_HEALTH})`;
-    for (const [ring, value, max] of [[this.healthRing, hp, MAX_HEALTH], [this.staminaRing, sp, MAX_STAMINA]] as const) {
+    for (const [ring, value, max] of [[this.healthRing, hp, MAX_HEALTH], [this.staminaRing, sp, MAX_STAMINA], [this.qiRing, qp, 100]] as const) {
       ring.style.setProperty('--value', String(value / max));
       ring.setAttribute('aria-valuenow', String(value));
     }
     this.staminaRing.classList.toggle('spent', s.exhausted);
     this.coords.textContent = at;
     this.region.textContent = t(region);
-    this.mount.classList.toggle('on', s.stance === 'mounted');
-    this.mount.querySelector('b')!.textContent = t(s.stance === 'mounted' ? 'dismount' : 'mount');
+    $('#clock').textContent = clock;
+    $('#temperature').textContent = `${temperature}°C`;
+    this.level.textContent = `Lv.${level}`;
+
+    const [riding, flying] = [s.stance === 'mounted', s.stance === 'flying'];
+    this.mount.classList.toggle('on', riding);
+    this.mount.disabled = !this.mountReady || flying || s.swimming;
+    this.fly.classList.toggle('on', flying);
+    this.descend.hidden = !flying;
     this.meditate.classList.toggle('on', s.stance === 'meditating');
-    this.meditate.disabled = s.stance === 'mounted' || s.swimming;
+    this.meditate.disabled = riding || flying || s.swimming;
+    this.wave.disabled = riding || s.swimming;
+    this.dash.disabled = riding || flying || s.swimming;
+    this.wave.style.setProperty('--cooling', String(cooling[0]));
+    this.dash.style.setProperty('--cooling', String(cooling[1]));
+
+    if (!reading) return;
+    $('#realm').textContent = `${t(realm)} ${stage}/9`;
+    $('#bar-qi').style.transform = `scaleX(${progress})`;
+    $('#qi-count').textContent = `Lv.${level} · ${Math.floor(s.qi)} / ${Math.ceil(qiForLevel(level + 1))} Qi`;
+    $('#qi-rate').textContent = `+${qiRate(s.y).toFixed(1)} / s`;
+    $('#qi-altitude').textContent = `${Math.round(s.y)} m`;
   }
 
   setQuest(found: number, total: number, distance: number | null): void {
@@ -95,38 +144,32 @@ export class Hud {
     this.quest.textContent = distance === null ? t('exploreDone') : `${t('unknown')} · ${distance} m`;
   }
 
-  /** Shows a place name as a title; `discovered` marks the first visit to a landmark. */
-  announce(place: TextKey, discovered: boolean): void {
-    this.toast.replaceChildren(...(discovered ? [Object.assign(document.createElement('small'), { textContent: t('discovered') })] : []), t(place));
+  /** Shows a title across the view, with an optional smaller line above it. */
+  announce(title: string, note?: TextKey): void {
+    this.toast.replaceChildren(...(note ? [Object.assign(document.createElement('small'), { textContent: t(note) })] : []), title);
     this.toast.classList.add('show');
     clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.toast.classList.remove('show'), 3600);
   }
 
-  private tap(selector: string, button: number): void {
-    $(selector).addEventListener('click', () => {
-      this.input.setVirtual(button, true);
-      // Released after at least one rendered frame so the simulation sees a clean press edge.
-      setTimeout(() => this.input.setVirtual(button, false), 60);
-    });
-  }
-
   private toggleMap(): void {
-    this.settingsPanel.hidden = true;
-    this.mapPanel.hidden = !this.mapPanel.hidden;
-    if (this.mapPanel.hidden) return;
-    document.exitPointerLock?.();
-    this.handlers.mapOpened();
+    if (this.root.hidden) return;
+    this.toggle(this.mapPanel);
+    if (this.mapOpen) this.handlers.mapOpened();
   }
 
-  private toggleSettings(): void {
-    this.mapPanel.hidden = true;
-    this.settingsPanel.hidden = !this.settingsPanel.hidden;
-    if (!this.settingsPanel.hidden) document.exitPointerLock?.();
+  private toggle(panel: HTMLElement): void {
+    for (const p of this.panels) p.hidden = p !== panel || !p.hidden;
+    if (!panel.hidden) document.exitPointerLock?.();
+    this.last = '';
+  }
+
+  private toggleClean(): void {
+    $('#btn-eye').setAttribute('aria-pressed', String(this.root.classList.toggle('clean')));
   }
 
   private closePanels(): void {
-    this.mapPanel.hidden = this.settingsPanel.hidden = true;
+    for (const p of this.panels) p.hidden = true;
   }
 
   private bindSettings(): void {
@@ -162,10 +205,6 @@ export class Hud {
     });
     const perf = $<HTMLInputElement>('#set-perf');
     perf.addEventListener('change', () => this.handlers.togglePerf(perf.checked));
-    $('#btn-respawn').addEventListener('click', () => {
-      this.handlers.respawn();
-      this.closePanels();
-    });
   }
 }
 

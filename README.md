@@ -44,20 +44,27 @@ npm run preview
 | --- | --- | --- |
 | Gerak | WASD / panah | Joystick kiri |
 | Kamera | Mouse, scroll untuk zoom | Geser layar, cubit untuk zoom |
-| Lompat | Spasi | Tombol bulat besar |
+| Tebas pedang | J, atau klik kiri saat kursor terkunci | Tombol pedang besar |
+| Lompat / terbang naik | Spasi | Tombol panah atas |
+| Pedang terbang / turun | G / C | Tombol sayap / panah bawah |
 | Lari | Shift | Tombol lari (toggle) |
-| Kuda / Meditasi / Peta | 1 / 2 / 3 | Hotbar |
+| Gelombang Qi / Dash | 1 / 2 | Hotbar |
+| Meditasi / Kembali ke dermaga | 3 / 4 | Hotbar |
+| Kuda / Salam / Lampion | F / V / L | Tombol sisi kiri |
+| Kultivasi / Peta / Pengaturan | K / M / O | Tombol atas |
+| Sembunyikan HUD / Performa | H / F3 | Ikon mata / Pengaturan |
 | Jalan pelan | X | Dorong joystick sedikit |
-| Pengaturan / Performa | O / F3 | Ikon pengaturan |
+
+Lobi menampung sampai tiga karakter (nama dan warna jubah). Data tersimpan di browser perangkat, belum di server.
 
 ## Struktur
 
 ```
 src/shared/      Logika murni tanpa DOM/Three: pulau dan bioma, terrain, vegetasi, kolisi, motor karakter. Dipakai ulang server.
 src/world/       Render dunia: streamer tile, terrain LOD, air, rumput, vegetasi, bangunan, langit
-src/player/      Hero, kuda, animasi, kamera
-src/core/        Game loop, kualitas adaptif, monitor performa
-src/ui/          HUD, kontrol sentuh, peta, bahasa
+src/player/      Hero, kuda, pedang, efek jurus, animasi, kamera
+src/core/        Game loop, lobi 3D, kualitas adaptif, monitor performa
+src/ui/          HUD, pemilihan karakter, kontrol sentuh, peta, bahasa
 src/persistence/ Penyimpanan karakter dan pengaturan
 tools/           Pipeline aset (GLB, tekstur, peta)
 tests/           Vitest

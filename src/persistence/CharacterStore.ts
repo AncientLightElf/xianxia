@@ -1,45 +1,76 @@
 import type { CharacterState } from '../shared/motor';
 
 export const SAVE_VERSION = 1;
+export const MAX_CHARACTERS = 3;
+export const NAME_LENGTH = { min: 2, max: 14 } as const;
 
 /** Durable character data. The same record is what a server database would hold. */
 export interface CharacterRecord {
   version: number;
+  id: string;
   name: string;
-  state: Pick<CharacterState, 'x' | 'y' | 'z' | 'yaw' | 'health' | 'stamina'>;
+  /** Index into the robe dyes. */
+  robe: number;
+  /** Null until the character first enters the world. */
+  state: Pick<CharacterState, 'x' | 'y' | 'z' | 'yaw' | 'health' | 'stamina' | 'qi' | 'stance'> | null;
   discovered: string[];
   savedAt: number;
 }
 
+export interface Roster { characters: CharacterRecord[]; selected: string }
+
 /** Swap this implementation for a server-backed one when persistence moves online. */
 export interface CharacterStore {
-  load(): Promise<CharacterRecord | null>;
-  save(record: CharacterRecord): Promise<void>;
+  load(): Promise<Roster>;
+  save(roster: Roster): Promise<void>;
 }
 
-const KEY = 'immortal-realms/character';
+const KEY = 'immortal-realms/roster';
+/** Single-character save of the first release. */
+const LEGACY_KEY = 'immortal-realms/character';
 
-const isRecord = (v: unknown): v is CharacterRecord => {
-  const r = v as CharacterRecord | null;
-  return !!r && r.version === SAVE_VERSION && typeof r.name === 'string' && Array.isArray(r.discovered)
-    && !!r.state && ([r.state.x, r.state.y, r.state.z, r.state.yaw, r.state.health, r.state.stamina]).every(Number.isFinite);
-};
+export function createRecord(name: string, robe: number): CharacterRecord {
+  return { version: SAVE_VERSION, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name, robe, state: null, discovered: [], savedAt: 0 };
+}
+
+/** Accepts anything found in storage and returns a complete record, or null when it cannot be trusted. */
+export function parseRecord(value: unknown): CharacterRecord | null {
+  const r = value as Partial<CharacterRecord> | null;
+  if (!r || typeof r !== 'object' || r.version !== SAVE_VERSION || typeof r.name !== 'string' || !Array.isArray(r.discovered)) return null;
+  const s = r.state ?? null;
+  if (s && ![s.x, s.y, s.z, s.yaw, s.health, s.stamina].every(Number.isFinite)) return null;
+  return {
+    ...createRecord(r.name.slice(0, NAME_LENGTH.max), Number.isInteger(r.robe) ? r.robe! : 0),
+    ...(typeof r.id === 'string' && { id: r.id }),
+    state: s && { x: s.x, y: s.y, z: s.z, yaw: s.yaw, health: s.health, stamina: s.stamina, qi: Number.isFinite(s.qi) ? Math.max(0, s.qi) : 0, stance: s.stance === 'flying' ? 'flying' : 'foot' },
+    discovered: r.discovered.filter((d) => typeof d === 'string'),
+    savedAt: Number(r.savedAt) || 0,
+  };
+}
 
 export class LocalCharacterStore implements CharacterStore {
-  async load(): Promise<CharacterRecord | null> {
-    try {
-      const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-      return isRecord(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
+  async load(): Promise<Roster> {
+    const stored = read(KEY) as Partial<Roster> | null;
+    const raw = Array.isArray(stored?.characters) ? stored.characters : [read(LEGACY_KEY)];
+    const characters = raw.map(parseRecord).filter((r) => r !== null).slice(0, MAX_CHARACTERS);
+    if (characters.length === 0) characters.push(createRecord('Wang Lin', 0));
+    const selected = characters.find((c) => c.id === stored?.selected) ?? characters[0]!;
+    return { characters, selected: selected.id };
   }
 
-  async save(record: CharacterRecord): Promise<void> {
+  async save(roster: Roster): Promise<void> {
     try {
-      localStorage.setItem(KEY, JSON.stringify(record));
+      localStorage.setItem(KEY, JSON.stringify(roster));
     } catch {
       // Private browsing or a full quota: the session simply stays unsaved.
     }
+  }
+}
+
+function read(key: string): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
+  } catch {
+    return null;
   }
 }

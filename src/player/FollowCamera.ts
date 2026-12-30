@@ -54,7 +54,7 @@ export class FollowCamera {
 
     const cp = Math.cos(this.pitch);
     this.dir.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
-    const wanted = this.zoom * (mounted ? 1.3 : 1);
+    const wanted = this.zoom * (mounted ? 1.3 : s.stance === 'flying' ? 1.45 : 1);
     const free = world.raycast(this.pivot.x, this.pivot.y, this.pivot.z, this.dir.x, this.dir.y, this.dir.z, wanted, CLEARANCE);
     // Pull in at once so walls never cross the lens, ease back out.
     this.distance = free < this.distance ? Math.max(0.6, free) : damp(this.distance, Math.max(0.6, free), 5, dt);

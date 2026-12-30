@@ -33,7 +33,7 @@ export class Sky {
           float drift = uTime * 0.0012;
           float n = texture2D( uNoise, p * vec2( 0.055, 0.11 ) + vec2( drift, 0.0 ) ).r * 0.65
                   + texture2D( uNoise, p * vec2( 0.17, 0.31 ) - vec2( drift * 1.7, 0.0 ) ).r * 0.35;
-          float cloud = smoothstep( ${mood.cloudCover.toFixed(2)}, ${(mood.cloudCover + 0.36).toFixed(2)}, n ) * smoothstep( 0.015, 0.12, d.y ) * ( 1.0 - 0.55 * smoothstep( 0.45, 1.0, d.y ) );
+          float cloud = smoothstep( ${mood.cloudCover.toFixed(2)}, ${(mood.cloudCover + 0.36).toFixed(2)}, n ) * smoothstep( 0.03, 0.24, d.y ) * ( 1.0 - 0.55 * smoothstep( 0.45, 1.0, d.y ) );
           vec3 lit = mix( ${glslColor(mood.cloudShade)}, ${glslColor(mood.cloudLit)}, clamp( n * 0.6 + pow( toSun, 3.0 ) * 0.6, 0.0, 1.0 ) );
           c = mix( c, lit, cloud * ${mood.cloudOpacity.toFixed(2)} );
 

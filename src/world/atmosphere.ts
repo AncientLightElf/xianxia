@@ -87,7 +87,7 @@ vec3 skyGradient( vec3 d ) {
   float t2 = toSun * toSun; float t8 = t2 * t2 * t2 * t2;
   return c + GLOW * ( 0.16 * t8 + 0.5 * t8 * t8 * t8 ) * ${m.glowPower.toFixed(2)};
 }
-vec3 fogTint( vec3 dir ) { return skyGradient( normalize( vec3( dir.x, min( max( dir.y, 0.0 ) * 0.35, 0.10 * length( dir.xz ) ) + 0.015, dir.z ) ) ); }
+vec3 fogTint( vec3 dir ) { return skyGradient( normalize( vec3( dir.x, min( max( dir.y, 0.0 ) * 0.14, 0.04 * length( dir.xz ) ) + 0.015, dir.z ) ) ); }
 float fogAmount( vec3 dir, float eyeY ) {
   float dist = length( dir );
   float low = exp( - max( eyeY + dir.y, 0.0 ) * 0.03 );
@@ -110,13 +110,27 @@ float fogAmount( vec3 dir, float eyeY ) {
   uniform float fogDensity;
   varying vec3 vFogRay;
   ${ATMOSPHERE_GLSL}
+  float fogMix() { return max( fogAmount( vFogRay, cameraPosition.y ), smoothstep( fogDensity * 0.62, fogDensity, length( vFogRay ) ) ); }
 #endif`;
+  // Built-in materials apply fog after tone mapping, so the tint has to take the same trip to match the sky behind it.
   ShaderChunk.fog_fragment = /* glsl */ `
 #ifdef USE_FOG
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint( vFogRay ), max( fogAmount( vFogRay, cameraPosition.y ), smoothstep( fogDensity * 0.62, fogDensity, length( vFogRay ) ) ) );
+  vec3 haze = fogTint( vFogRay );
+  #ifdef TONE_MAPPING
+    haze = toneMapping( haze );
+  #endif
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( vec4( haze, 1.0 ) ).rgb, fogMix() );
 #endif`;
   return new FogExp2(0xffffff, 640);
 }
+
+/** Ending for hand-written shaders, which fog in linear light before the output transforms. */
+export const OUTPUT_GLSL = /* glsl */ `
+  #ifdef USE_FOG
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint( vFogRay ), fogMix() );
+  #endif
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>`;
 
 /** Uniforms animated once per frame and shared by reference across materials. */
 export const sharedUniforms = {

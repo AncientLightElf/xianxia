@@ -3,7 +3,7 @@ import {
   WebGLRenderTarget, type Scene, type Texture, type WebGLRenderer,
 } from 'three';
 import { WATER_LEVEL } from '../shared/config';
-import { ATMOSPHERE_GLSL, glslColor, mood, sharedUniforms } from './atmosphere';
+import { OUTPUT_GLSL, ATMOSPHERE_GLSL, glslColor, mood, sharedUniforms } from './atmosphere';
 import { FLOW_SCALE } from './flow';
 import { TERRAIN_UV_GLSL, WINDOW, type GroundMaps } from './GroundMaps';
 
@@ -108,9 +108,7 @@ export class Water {
 
           float alpha = clamp( smoothstep( -0.05, 0.75, depth ) * 0.72 + fresnel * 0.5 + foam * 0.4, 0.0, 1.0 ) * smoothstep( 0.0, 0.14, depth );
           gl_FragColor = vec4( c, alpha );
-          #include <fog_fragment>
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
+          ${OUTPUT_GLSL}
         }`,
     });
     Object.assign(material.uniforms, {

@@ -37,6 +37,9 @@ export class TouchControls {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) this.zone.addEventListener(type, (e) => e.pointerId === this.pointer && this.end());
 
     this.hold('#btn-jump', Button.Jump);
+    this.hold('#btn-descend', Button.Descend);
+    this.hold('#btn-attack', Button.Strike);
+    this.hold('#btn-fly', Button.Fly);
     this.sprint.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.setSprint(!this.sprinting);

@@ -217,6 +217,8 @@ function createTerrainMaterial(textures: GroundMaps, detail: Texture, noise: Tex
 
         vec2 biome = biomeOf( texture2D( uFlow, flowUv( vWorld.xz ) ) );
         float snow = max( biome.x, 0.0 ), ash = max( - biome.x, 0.0 ), dry = max( biome.y, 0.0 ), fall = max( - biome.y, 0.0 );
+        // The highest summits keep their snow in every season.
+        snow = max( snow, smoothstep( 215.0, 285.0, vWorld.y + ( macro.g - 0.5 ) * 70.0 ) * ( 1.0 - max( ash, dry ) ) );
 
         float rockTone;
         #ifdef TRIPLANAR
@@ -249,7 +251,7 @@ function createTerrainMaterial(textures: GroundMaps, detail: Texture, noise: Tex
         ground = mix( ground, mix( vec3( 0.030, 0.026, 0.027 ), vec3( 0.150, 0.128, 0.120 ), near.g * 0.8 + macro.b * 0.3 ), ash * 0.9 );
         ground = mix( ground, sand * mix( vec3( 1.0 ), vec3( 0.26, 0.24, 0.25 ), ash ), smoothstep( 2.1, 0.9, vWorld.y + ( near.g - 0.5 ) * 0.7 ) );
         ground = mix( ground, rock, rocky );
-        float drift = snow * smoothstep( 0.52, 0.74, wn.y + ( macro.b - 0.5 ) * 0.22 + ( near.b - 0.5 ) * 0.12 ) * smoothstep( 0.35, 1.3, vWorld.y );
+        float drift = snow * smoothstep( 0.52, 0.74, wn.y + ( macro.b - 0.5 ) * 0.22 + ( near.b - 0.5 ) * 0.10 * smoothstep( 0.62, 0.85, wn.y ) * ( 1.0 - smoothstep( 8.0, 40.0, length( vWorld - cameraPosition ) ) ) ) * smoothstep( 0.35, 1.3, vWorld.y );
         ground = mix( ground, vec3( 0.80, 0.86, 0.93 ) * ( 0.86 + 0.16 * near.g ), drift * ( 1.0 - 0.45 * surf.b ) );
         ground *= 1.0 - 0.45 * smoothstep( 0.35, -0.1, vWorld.y );
         diffuseColor.rgb = ground;

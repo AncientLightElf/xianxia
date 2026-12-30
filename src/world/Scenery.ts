@@ -1,22 +1,16 @@
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh,
-  MeshLambertMaterial, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type Material, type Object3D, type Texture,
+  MeshLambertMaterial, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type Object3D, type Texture,
 } from 'three';
 import { FALL_DIR, LAKE, MESA } from '../shared/layout';
-import { fbm, lerp, mulberry32 } from '../shared/math';
+import { lerp, mulberry32 } from '../shared/math';
 import { baseHeight } from '../shared/terrain';
-import { glslColor, mood, sharedUniforms } from './atmosphere';
-import { Builder, MAT } from './architecture/Builder';
-import { hipRoof } from './architecture/parts';
+import { OUTPUT_GLSL, glslColor, mood, sharedUniforms } from './atmosphere';
 import { bakeGeometry } from './Vegetation';
 import { NO_REFLECT_LAYER } from './Water';
 
 const FOG_VERTEX = /* glsl */ `#include <common>\n#include <fog_pars_vertex>`;
 const FOG_FRAGMENT = /* glsl */ `#include <common>\n#include <fog_pars_fragment>`;
-const OUTPUT = /* glsl */ `
-  #include <fog_fragment>
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>`;
 
 function effectMaterial(noise: Texture, vertexShader: string, fragmentShader: string, extra: Partial<ShaderMaterial> = {}): ShaderMaterial {
   const m = new ShaderMaterial({ transparent: true, depthWrite: false, fog: true, uniforms: UniformsUtils.merge([UniformsLib.fog]), vertexShader, fragmentShader });
@@ -25,16 +19,45 @@ function effectMaterial(noise: Texture, vertexShader: string, fragmentShader: st
   return Object.assign(m, extra);
 }
 
+export interface Flyer { object: Object3D; centre: Vector3; radius: number; speed: number; phase: number; bank: number }
+interface FlyerSpec extends Omit<Flyer, 'object'> { scale: number; flap: number; span: number; color?: string; glow?: string }
+
+/** A winged creature whose wings beat in the vertex shader. */
+export function createFlyer(source: Object3D, o: FlyerSpec): Flyer {
+  source.updateMatrixWorld(true);
+  const holder = new Group();
+  source.traverse((n) => {
+    if (!(n instanceof Mesh)) return;
+    const map = (n.material as { map?: Texture }).map ?? null;
+    const material = new MeshLambertMaterial({ map, side: DoubleSide, color: o.color ?? '#ffffff', emissive: o.glow ?? '#000000' });
+    material.onBeforeCompile = (s) => {
+      s.uniforms.uTime = sharedUniforms.uTime;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        float wing = max( abs( position.x ) / ${o.span.toFixed(2)} - 0.08, 0.0 );
+        float beat = uTime * ${o.flap.toFixed(2)} + ${(o.phase * 9).toFixed(2)};
+        float glide = smoothstep( -0.35, 0.35, sin( beat * 0.19 ) );
+        transformed.y += ( sin( beat - wing * 1.3 ) * glide + 0.22 ) * wing * ${(o.span * 0.42).toFixed(2)};`);
+    };
+    material.customProgramCacheKey = () => `flyer${o.span}${o.flap}${o.phase}`;
+    const mesh = new Mesh(bakeGeometry(n), material);
+    mesh.geometry.computeBoundingSphere();
+    mesh.geometry.boundingSphere!.radius *= 1.4;
+    holder.add(mesh);
+  });
+  holder.scale.setScalar(o.scale);
+  return { object: holder, centre: o.centre, radius: o.radius, speed: o.speed, phase: o.phase, bank: o.bank };
+}
+
 /** Set dressing that is visual only: falls, mist, lotus, floating isles, petals and wildlife. */
 export class Scenery {
   readonly group = new Group();
   /** Set pieces that only exist around the starting lake. */
   private readonly valley = new Group();
-  private readonly flyers: { object: Object3D; centre: Vector3; radius: number; speed: number; phase: number; bank: number }[] = [];
+  private readonly flyers: Flyer[] = [];
   private readonly petals: Mesh<InstancedBufferGeometry, ShaderMaterial>;
 
-  constructor(noise: Texture, architecture: Material) {
-    this.valley.add(createWaterfall(noise), createMist(noise), createLotus(), createIsles(architecture));
+  constructor(noise: Texture) {
+    this.valley.add(createWaterfall(noise), createMist(noise), createLotus());
     this.group.add(this.valley);
     this.petals = createPetals(noise);
     this.group.add(this.petals);
@@ -56,30 +79,10 @@ export class Scenery {
       });
   }
 
-  private addFlyer(source: Object3D, o: { scale: number; centre: Vector3; radius: number; speed: number; phase: number; bank: number; flap: number; span: number; color?: string }): void {
-    source.updateMatrixWorld(true);
-    const holder = new Group();
-    source.traverse((n) => {
-      if (!(n instanceof Mesh)) return;
-      const map = (n.material as { map?: Texture }).map ?? null;
-      const material = new MeshLambertMaterial({ map, side: DoubleSide, color: o.color ?? '#ffffff' });
-      material.onBeforeCompile = (s) => {
-        s.uniforms.uTime = sharedUniforms.uTime;
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
-          float wing = max( abs( position.x ) / ${o.span.toFixed(2)} - 0.08, 0.0 );
-          float beat = uTime * ${o.flap.toFixed(2)} + ${(o.phase * 9).toFixed(2)};
-          float glide = smoothstep( -0.35, 0.35, sin( beat * 0.19 ) );
-          transformed.y += ( sin( beat - wing * 1.3 ) * glide + 0.22 ) * wing * ${(o.span * 0.42).toFixed(2)};`);
-      };
-      material.customProgramCacheKey = () => `flyer${o.span}${o.flap}${o.phase}`;
-      const mesh = new Mesh(bakeGeometry(n), material);
-      mesh.geometry.computeBoundingSphere();
-      mesh.geometry.boundingSphere!.radius *= 1.4;
-      holder.add(mesh);
-    });
-    holder.scale.setScalar(o.scale);
-    this.valley.add(holder);
-    this.flyers.push({ object: holder, centre: o.centre, radius: o.radius, speed: o.speed, phase: o.phase, bank: o.bank });
+  private addFlyer(source: Object3D, spec: FlyerSpec): void {
+    const flyer = createFlyer(source, spec);
+    this.valley.add(flyer.object);
+    this.flyers.push(flyer);
   }
 
   update(time: number, eye: Vector3, reach: number): void {
@@ -150,7 +153,7 @@ function createWaterfall(noise: Texture): Mesh {
       float edge = smoothstep( 0.0, 0.16, vUv.x ) * smoothstep( 1.0, 0.84, vUv.x );
       vec3 c = mix( vec3( 0.26, 0.31, 0.42 ), vec3( 1.02, 0.94, 0.95 ), strands );
       gl_FragColor = vec4( c, ( 0.42 + 0.58 * strands ) * smoothstep( 0.0, 0.35, edge * ( 0.35 + b ) ) );
-      ${OUTPUT}
+      ${OUTPUT_GLSL}
     }`, { side: DoubleSide });
   const mesh = new Mesh(g, material);
   mesh.renderOrder = 62;
@@ -196,7 +199,7 @@ function createMist(noise: Texture): Mesh {
       float n = texture2D( uNoise, vUv * 0.22 + vec2( vShift, 0.2 ) ).r;
       float a = smoothstep( 1.0, 0.15, length( vUv ) ) * ( 0.35 + 0.65 * n ) * vPower;
       gl_FragColor = vec4( ${glslColor(mood.mist)}, a * ${mood.mistPower.toFixed(2)} );
-      ${OUTPUT}
+      ${OUTPUT_GLSL}
     }`);
   const mesh = new Mesh(g, material);
   mesh.frustumCulled = false;
@@ -294,41 +297,6 @@ function fan(n: number, rim: (k: number, n: number) => [number, number, number],
   return g;
 }
 
-function createIsles(material: Material): Group {
-  const group = new Group();
-  const isles = [[-6, 128, -250, 26, 1], [84, 176, -330, 22, 2], [236, 142, -70, 24, 3], [-190, 120, -170, 17, 4]] as const;
-  for (const [x, y, z, r, seed] of isles) {
-    const b = new Builder(true);
-    const radius = (a: number, t: number): number => r * (0.82 + 0.3 * fbm(Math.cos(a) * 1.4 + seed * 7, Math.sin(a) * 1.4, 3, 9)) * (t < 0.12 ? lerp(0.55, 1, t / 0.12) : (1 - (t - 0.12) / 0.88) ** 0.8 * (0.78 + 0.34 * fbm(Math.cos(a) * 3 + t * 5, Math.sin(a) * 3 + seed, 3, 13)) + 0.02);
-    const shape = (u: number, v: number): [number, number, number] => {
-      const a = -u * Math.PI * 2;
-      const q = radius(a, v);
-      const spike = v > 0.12 ? fbm(Math.cos(a) * 2.6 + seed, Math.sin(a) * 2.6, 2, 17) * 0.35 + 1 : 1;
-      return [Math.cos(a) * q, v < 0.12 ? lerp(2.2, 0, v / 0.12) : -((v - 0.12) / 0.88) * r * 1.35 * spike, Math.sin(a) * q];
-    };
-    b.patch(26, 11, shape, (u, v) => [u * 8, v * 4], MAT.cliff, false, (u, v) => 0.65 + 0.6 * fbm(u * 26, v * 9, 2, seed));
-    b.patch(20, 3, (u, v) => { const p = shape(u, 0.12 * (1 - v)); return [p[0] * (1 - v * 0.98), p[1] + 0.3 + v * 1.2, p[2] * (1 - v * 0.98)]; }, (u, v) => [u * 6, v * 3], MAT.moss);
-    const rnd = mulberry32(seed * 13);
-    for (let i = 0; i < 26; i++) {
-      const a = rnd() * 6.28;
-      const d = (0.3 + rnd() * 0.62) * r * 0.86;
-      const s = 1.6 + rnd() * 2.4;
-      b.moved(Math.cos(a) * d, 1.4, Math.sin(a) * d, () => {
-        b.prism(0, 0, 0, s * 1.1, s * 0.8, s * 0.95, 6, MAT.moss, { smooth: true, cap: false });
-        b.prism(0, 0, s * 1.1, s * 2, s * 0.95, 0.1, 6, MAT.moss, { smooth: true, cap: false });
-      });
-    }
-    b.moved(0, 2.6, 0, () => {
-      b.prism(0, 0, 0, 3.4, 2.6, 2.6, 4, MAT.window, { phase: Math.PI / 4, cap: false, bays: 2 });
-      hipRoof(b, 3.6, 3.2, 3.4, 2.4, 0.9);
-    });
-    const mesh = new Mesh(b.build(), material);
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-  }
-  return group;
-}
-
 function createPetals(noise: Texture): Mesh<InstancedBufferGeometry, ShaderMaterial> {
   const rnd = mulberry32(3);
   const MAX = 260;
@@ -365,7 +333,7 @@ function createPetals(noise: Texture): Mesh<InstancedBufferGeometry, ShaderMater
     varying float vFade;
     void main() {
       gl_FragColor = vec4( mix( vec3( 0.90, 0.34, 0.66 ), vec3( 1.0, 0.68, 0.86 ), vTone ), vFade );
-      ${OUTPUT}
+      ${OUTPUT_GLSL}
     }`, { side: DoubleSide });
   const mesh = new Mesh(g, material);
   mesh.frustumCulled = false;

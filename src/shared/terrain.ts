@@ -7,6 +7,8 @@ const FAR = 1e3;
 /** Wilderness karst towers live one per cell. */
 const PEAK_CELL = 132;
 const ROAD_CLEAR = 46;
+/** Mountain ranges leave a valley this wide for a road. */
+const ROAD_VALLEY = 170;
 /** Farther out than this no relief can surface. */
 const SEA_ONLY = 60;
 
@@ -70,6 +72,14 @@ const PEAK_STYLE: Record<Biome, readonly [chance: number, height: number]> = {
   meadow: [0.72, 1], snow: [0.3, 1.1], ash: [0.16, 0.7], desert: [0.5, 0.72], autumn: [0.34, 0.85], blossom: [0.55, 0.95], tropic: [0.4, 0.9],
 };
 
+interface Highland { /** Height of the interior plateau. */ upland: number; /** Height of the ranges on top. */ range: number; /** Share of mountains, -1..1. */ cover: number; /** Share of coast that is beach, -1..1. */ beach: number }
+const HIGHLAND: Record<Biome, Highland> = {
+  meadow: { upland: 38, range: 230, cover: 0.12, beach: -0.18 }, snow: { upland: 62, range: 290, cover: 0.3, beach: -0.45 },
+  ash: { upland: 48, range: 190, cover: 0.2, beach: -0.5 }, desert: { upland: 26, range: 165, cover: 0, beach: 0.12 },
+  autumn: { upland: 52, range: 215, cover: 0.2, beach: -0.2 }, blossom: { upland: 46, range: 225, cover: 0.12, beach: -0.15 },
+  tropic: { upland: 40, range: 210, cover: 0.18, beach: 0 },
+};
+
 function peaksNear(x0: number, z0: number, x1: number, z1: number): Peak[] {
   const reach = (p: Peak): boolean => p.x + p.r + 14 > x0 && p.x - p.r - 14 < x1 && p.z + p.r + 14 > z0 && p.z - p.r - 14 < z1;
   const out = RIM_PEAKS.filter(reach);
@@ -85,7 +95,7 @@ function peaksNear(x0: number, z0: number, x1: number, z1: number): Peak[] {
       const [chance, height] = PEAK_STYLE[island.biome];
       if (inland < 25) {
         // Sea stacks stand in the shallows.
-        if (inland > -45 || roll > 0.1) continue;
+        if (inland > -45 || roll > 0.15) continue;
         const p = { x: cx + (rnd() - 0.5) * 60, z: cz + (rnd() - 0.5) * 60, r: 24 + rnd() * 26, h: 45 + rnd() * 60 };
         if (reach(p)) out.push(p);
         continue;
@@ -131,7 +141,7 @@ function massifHeight(x: number, z: number): number {
 }
 
 /** Rolling plains, hills and lakes beyond the valley. */
-function wildHeight(x: number, z: number, rr: number, land: Land, road: number): number {
+function wildHeight(x: number, z: number, rr: number, land: Land, road: number, valley: number): number {
   const { biome } = land.island;
   const hills = smoothstep(-0.05, 0.5, fbm(x * 0.0019, z * 0.0019, 3, WORLD_SEED + 201));
   let h = 7 + fbm(x * 0.006, z * 0.006, 4, WORLD_SEED + 202) * 5 + hills * (20 + 14 * fbm(x * 0.009, z * 0.009, 3, WORLD_SEED + 203)) + fbm(x * 0.07, z * 0.07, 2, WORLD_SEED + 8) * 0.45;
@@ -140,36 +150,61 @@ function wildHeight(x: number, z: number, rr: number, land: Land, road: number):
     const phase = (x * 0.8 + z * 0.45) * 0.021 + fbm(x * 0.003, z * 0.003, 2, WORLD_SEED + 231) * 5;
     h = h * 0.6 + 5 * (1 - Math.abs(Math.sin(phase))) ** 1.6 * (0.6 + 0.6 * noise2(x * 0.004, z * 0.004, WORLD_SEED + 232)) + 2;
   }
-  let lake = smoothstep(0.24, 0.4, fbm(x * 0.0016, z * 0.0016, 3, WORLD_SEED + 204)) * smoothstep(640, 900, rr) * smoothstep(240, 420, land.inland);
+  const { upland, range, cover } = HIGHLAND[biome];
+  let rise = smoothstep(20, 420, land.inland) * smoothstep(560, 800, rr);
+  for (const l of LAKES) rise *= smoothstep(1, 2, Math.hypot((x - l.x) / l.rx, (z - l.z) / l.rz));
+  if (biome === 'ash') rise *= smoothstep(0.7, 1.15, Math.hypot(x - VOLCANO.x, z - VOLCANO.z) / VOLCANO.r);
+  if (rise > 0) {
+    const mask = smoothstep(-0.14, 0.26, fbm(x * 0.0014, z * 0.0014, 2, WORLD_SEED + 241) + cover);
+    h += rise * upland * (0.8 + 0.35 * noise2(x * 0.0023, z * 0.0023, WORLD_SEED + 242));
+    if (mask > 0) h += rise * mask * valley * range * ridged(x * 0.0036, z * 0.0036, 5, WORLD_SEED + 243) ** 1.7;
+  }
+  let lake = smoothstep(0.32, 0.46, fbm(x * 0.0016, z * 0.0016, 3, WORLD_SEED + 204)) * smoothstep(640, 900, rr) * smoothstep(240, 420, land.inland) * smoothstep(0.15, 0.8, valley);
   if (biome === 'ash' || biome === 'desert') lake = 0;
   for (const l of LAKES) {
     const q = Math.hypot((x - l.x) / l.rx, (z - l.z) / l.rz);
     if (q < 1.4) lake = Math.max(lake, 1 - smoothstep(0.72, 1.12, q + 0.1 * noise2(x * 0.02, z * 0.02, WORLD_SEED + 205)));
   }
-  h += massifHeight(x, z) * road;
+  h += massifHeight(x, z) * lerp(road, valley, 0.6);
   return lake > 0 ? lerp(h, -6, lake) : h;
 }
 
-/** Bends inland relief down to a beach, a turquoise shelf and finally the open sea. */
-function shoreline(h: number, x: number, z: number, land: Land, road: number): number {
+/** Ends the land in sheer bluffs, with sandy coves here and there, above a shelf and the open sea. */
+function shoreline(h: number, x: number, z: number, land: Land, road: number, roadDistance: number): number {
   // Roads cross straits on natural sand bars.
   const s = land.inland < 26 ? lerp(26, land.inland, smoothstep(0.02, 1, road)) : land.inland;
-  if (s > 180) return h;
+  if (s > 420) return h;
+  const open = smoothstep(-0.12, 0.12, noise2(x * 0.0024, z * 0.0024, WORLD_SEED + 304) + 0.35 * noise2(x * 0.007, z * 0.007, WORLD_SEED + 305) - 0.3 + HIGHLAND[land.island.biome].beach);
+  const cove = Math.max(open, 1 - smoothstep(40, 130, roadDistance));
+  const sandy = beach(h, x, z, s);
+  if (cove >= 1 || s < -140) return sandy;
+  const edge = s + fbm(x * 0.021, z * 0.021, 3, WORLD_SEED + 306) * 16;
+  const bluff = (30 + 26 * noise2(x * 0.0041, z * 0.0041, WORLD_SEED + 307)) * (1 - smoothstep(60, 420, s));
+  const face = lerp(-9, h + bluff, smoothstep(-6, 30, edge));
+  // Broken ledges keep the bluffs from reading as one smooth ramp.
+  const step = face / 11 + fbm(x * 0.017, z * 0.017, 2, WORLD_SEED + 308);
+  const ledge = (Math.floor(step) + smoothstep(0.3, 0.85, step - Math.floor(step)) - step) * 11;
+  const cliff = edge > -6 ? face + ledge * 0.7 * smoothstep(2, 9, face) * (1 - smoothstep(24, 60, edge)) : Math.min(-9, sandy);
+  return lerp(cliff, sandy, cove);
+}
+
+function beach(h: number, x: number, z: number, s: number): number {
   if (s < 0) return -17 * (1 - Math.exp((-s * s) / 9000)) + Math.max(s, -40) * 0.045;
   const width = lerp(34, 170, smoothstep(-0.25, 0.35, noise2(x * 0.0037, z * 0.0037, WORLD_SEED + 303)));
   return lerp(Math.min(h, s * 0.055), h, smoothstep(0, width, s));
 }
 
 /** `gorge` opens the rim along the river, `road` along long-distance roads (both 0 = open, 1 = untouched). */
-function naturalHeight(x: number, z: number, islands: readonly Island[], peaks: readonly Peak[], gorge: number, road: number): number {
+function naturalHeight(x: number, z: number, islands: readonly Island[], peaks: readonly Peak[], gorge: number, roadDistance: number): number {
+  const road = smoothstep(7, ROAD_CLEAR, roadDistance);
   const rr = Math.hypot(x, z);
   const inner = 1 - smoothstep(430, 640, rr);
   let h = 0;
   if (inner > 0) h += inner * (4.2 + fbm(x * 0.011, z * 0.011, 4, WORLD_SEED) * 5.5 + smoothstep(120, 300, rr) * 9 + fbm(x * 0.07, z * 0.07, 2, WORLD_SEED + 8) * 0.45);
   if (inner < 1) {
     const land = landAt(x, z, islands);
-    const wild = land.inland < -SEA_ONLY ? 0 : wildHeight(x, z, rr, land, road);
-    h += (1 - inner) * shoreline(wild, x, z, land, road);
+    const wild = land.inland < -SEA_ONLY ? 0 : wildHeight(x, z, rr, land, road, smoothstep(14, ROAD_VALLEY, roadDistance));
+    h += (1 - inner) * shoreline(wild, x, z, land, road, roadDistance);
   }
 
   if (rr > 220 && rr < 780) {
@@ -217,7 +252,7 @@ const PADS_REACH = (x0: number, z0: number, x1: number, z1: number) =>
 /** Elevation before paths are graded in. */
 function composeHeight(x: number, z: number, islands: readonly Island[], peaks: readonly Peak[], pads: typeof PADS, rivers: readonly number[], roadDistance: number): number {
   const main = RIVERS[1]!;
-  let h = naturalHeight(x, z, islands, peaks, smoothstep(main.width, main.valley + main.width, rivers[1]!), smoothstep(7, ROAD_CLEAR, roadDistance));
+  let h = naturalHeight(x, z, islands, peaks, smoothstep(main.width, main.valley + main.width, rivers[1]!), roadDistance);
   for (const p of pads) {
     const d = Math.hypot(x - p.x, z - p.z);
     if (d < p.r + p.falloff) h = lerp(p.h, h, smoothstep(p.r, p.r + p.falloff, d));
@@ -236,7 +271,7 @@ function composeHeight(x: number, z: number, islands: readonly Island[], peaks: 
 /** Evaluates a single point. Tiles are far cheaper for anything dense. */
 export function baseHeight(x: number, z: number): number {
   const rivers = RIVERS.map((r, k) => nearest(RIVER_INDEX[k]!.collect(x, z, x, z, r.valley + r.width), x, z));
-  return composeHeight(x, z, ISLANDS, peaksNear(x, z, x, z), PADS_REACH(x, z, x, z), rivers, nearest(ROAD_INDEX.collect(x, z, x, z, ROAD_CLEAR), x, z));
+  return composeHeight(x, z, ISLANDS, peaksNear(x, z, x, z), PADS_REACH(x, z, x, z), rivers, nearest(ROAD_INDEX.collect(x, z, x, z, ROAD_VALLEY), x, z));
 }
 
 interface Track { points: readonly (readonly [number, number, number?])[]; x0: number; z0: number; x1: number; z1: number; index: CurveIndex | null }
@@ -316,7 +351,7 @@ export function generateTile(tx: number, tz: number, detail: 1 | 2): TerrainTile
   const rivers = RIVERS.map((r, k) => stamp(RIVER_INDEX[k]!.collect(ox, oz, x1, z1, r.valley + r.width), 31));
   const wide = RIVERS[1]!.valley + RIVERS[1]!.width;
   if (wide > 31) rivers[1] = stampWide(RIVER_INDEX[1]!.collect(ox, oz, x1, z1, wide));
-  const roads = stampWide(ROAD_INDEX.collect(ox, oz, x1, z1, ROAD_CLEAR));
+  const roads = stampWide(ROAD_INDEX.collect(ox, oz, x1, z1, ROAD_VALLEY));
 
   function stampWide(samples: readonly number[]): Float32Array {
     const dist = new Float32Array(count).fill(FAR);
@@ -379,7 +414,7 @@ function buildSurface(tx: number, tz: number, cover: number, height: (i: number,
       const z = tz * TILE_SIZE + j * GRID_STEP;
       const d = pathDistance[j * TILE_ROW + i]!;
       const path = d > 6 ? 0 : 1 - smoothstep(1.5, 3.4, d + noise2(x * 0.35, z * 0.35, WORLD_SEED + 71) * 0.7);
-      let grass = smoothstep(0.74, 0.86, run / len) * cover * smoothstep(0.9, 2.1, h) * (1 - path) * (1 - smoothstep(60, 110, h));
+      let grass = smoothstep(0.74, 0.86, run / len) * cover * smoothstep(0.9, 2.1, h) * (1 - path) * (1 - smoothstep(170, 250, h));
       if (grass > 0) {
         grass *= clamp(0.87 + 0.38 * fbm(x * 0.05, z * 0.05, 3, WORLD_SEED + 81), 0, 1);
         for (const p of pads) grass *= 0.25 + 0.75 * smoothstep(p.r * 0.75, p.r + 3, Math.hypot(x - p.x, z - p.z));

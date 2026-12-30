@@ -1,3 +1,5 @@
+import { lerp, smoothstep } from '../shared/math';
+import { TECHNIQUES } from '../shared/motor';
 import { AnimationClip, Euler, Quaternion, QuaternionKeyframeTrack, VectorKeyframeTrack, type Object3D } from 'three';
 
 /** Euler XYZ per bone. The rig rests with identity rotations: -X swings limbs forward, +Z/-Z opens the left/right arm. */
@@ -11,7 +13,9 @@ const BONES = [
 ] as const;
 type BoneName = (typeof BONES)[number];
 
-export type ClipName = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'swim' | 'ride' | 'meditate';
+export type ClipName = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'swim' | 'ride' | 'meditate' | 'fly' | 'strike' | 'wave' | 'salute';
+/** Techniques that play once; strike and wave leave the legs to the gait underneath. */
+export const ONE_SHOTS = ['strike', 'wave', 'salute'] as const satisfies readonly ClipName[];
 
 const TAU = Math.PI * 2;
 const pos = (v: number): number => Math.max(0, v);
@@ -135,7 +139,67 @@ const POSES: Record<ClipName, { duration: number; keys: number; at: (t: number) 
       };
     },
   },
+  fly: {
+    duration: 3.6, keys: 14,
+    at: (t) => {
+      const b = Math.sin(t * TAU);
+      return {
+        lift: -0.03 + 0.012 * b,
+        bones: {
+          hips: [0.05, 0.34], spine: [0.02, -0.12], chest: [-0.05 + 0.012 * b, -0.12], head: [-0.03, -0.1],
+          leftUpperLeg: [-0.3, 0, 0.05], leftLowerLeg: [0.34 + 0.03 * b], leftFoot: [-0.04], rightUpperLeg: [0.12, 0, -0.07], rightLowerLeg: [0.22 + 0.03 * b], rightFoot: [-0.1],
+          rightUpperArm: [-0.72 + 0.03 * b, 0, -0.1], rightLowerArm: [-1.45, 0, 0.32], leftUpperArm: [0.62, 0, 0.2], leftLowerArm: [-0.62, 0, -0.75],
+        },
+      };
+    },
+  },
+  strike: {
+    duration: TECHNIQUES.strike.duration, keys: 14,
+    at: (t) => {
+      const k = smoothstep(0.12, 0.5, t);
+      const settle = smoothstep(0.7, 1, t);
+      return {
+        bones: {
+          spine: [lerp(-0.1, 0.16, k), lerp(-0.3, 0.3, k) * (1 - settle)], chest: [lerp(-0.12, 0.14, k), lerp(-0.4, 0.42, k) * (1 - settle)], head: [0, lerp(0.4, -0.4, k) * (1 - settle)],
+          rightUpperArm: [lerp(-2.75, -0.55, k), 0, lerp(-0.55, 0.28, k) * (1 - settle)], rightLowerArm: [lerp(-0.95, -0.12, k)],
+          leftUpperArm: [lerp(-0.7, 0.5, k), 0, 0.42], leftLowerArm: [-0.7],
+        },
+      };
+    },
+  },
+  wave: {
+    duration: TECHNIQUES.wave.duration, keys: 14,
+    at: (t) => {
+      const k = smoothstep(0.22, 0.55, t);
+      const settle = smoothstep(0.75, 1, t);
+      return {
+        bones: {
+          spine: [0.06, lerp(0.45, -0.5, k) * (1 - settle)], chest: [0.02, lerp(0.55, -0.6, k) * (1 - settle)], head: [0, lerp(-0.7, 0.7, k) * (1 - settle)],
+          rightUpperArm: [lerp(-1.25, -1.35, k), 0, lerp(0.75, -1.1, k)], rightLowerArm: [lerp(-1.3, -0.08, k)],
+          leftUpperArm: [lerp(-0.9, 0.35, k), 0, 0.5], leftLowerArm: [-0.85],
+        },
+      };
+    },
+  },
+  salute: {
+    duration: TECHNIQUES.salute.duration, keys: 18,
+    at: (t) => {
+      const k = smoothstep(0, 0.18, t) * (1 - smoothstep(0.86, 1, t));
+      const bow = smoothstep(0.24, 0.42, t) * (1 - smoothstep(0.62, 0.8, t));
+      return {
+        bones: {
+          hips: [0.12 * bow], spine: [0.24 * bow], chest: [0.16 * bow], neck: [0.1 * bow], head: [0.16 * bow],
+          leftUpperLeg: [-0.12 * bow, 0, 0.03], rightUpperLeg: [-0.12 * bow, 0, -0.03],
+          leftUpperArm: [-0.78 * k, 0, 0.09 + 0.32 * k], leftLowerArm: [-0.2 - 1.2 * k, 0, -1.2 * k],
+          rightUpperArm: [-0.78 * k, 0, -0.09 - 0.32 * k], rightLowerArm: [-0.2 - 1.2 * k, 0, 1.2 * k],
+        },
+      };
+    },
+  },
 };
+
+/** Bones a technique leaves alone so the character can keep moving underneath it. */
+const LOWER_BODY = /hips|Leg|Foot/;
 
 /** Authors keyframed clips for the hero, whose source model is rigged but ships without animation. */
 export function createPlayerClips(root: Object3D): Record<ClipName, AnimationClip> {
@@ -149,7 +213,8 @@ export function createPlayerClips(root: Object3D): Record<ClipName, AnimationCli
     const { duration, keys, at } = POSES[name];
     const times = Float32Array.from({ length: keys + 1 }, (_, i) => (i / keys) * duration);
     const poses = Array.from(times, (_, i) => at(i / keys));
-    const tracks: (QuaternionKeyframeTrack | VectorKeyframeTrack)[] = BONES.map((bone) => {
+    const upperOnly = name === 'strike' || name === 'wave';
+    const tracks: (QuaternionKeyframeTrack | VectorKeyframeTrack)[] = BONES.filter((bone) => !upperOnly || !LOWER_BODY.test(bone)).map((bone) => {
       const values = new Float32Array(times.length * 4);
       poses.forEach((p, i) => {
         const [x = 0, y = 0, z = 0] = p.bones[bone] ?? [0];
@@ -157,6 +222,7 @@ export function createPlayerClips(root: Object3D): Record<ClipName, AnimationCli
       });
       return new QuaternionKeyframeTrack(`${bone}.quaternion`, times, values);
     });
+    if (upperOnly) return new AnimationClip(name, duration, tracks);
     const lift = new Float32Array(times.length * 3);
     poses.forEach((p, i) => lift.set([rest.x, rest.y + (p.lift ?? 0), rest.z + (p.shift ?? 0)], i * 3));
     tracks.push(new VectorKeyframeTrack('hips.position', times, lift));

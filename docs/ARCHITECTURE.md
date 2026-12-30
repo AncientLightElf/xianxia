@@ -15,10 +15,21 @@ Map baru berarti `layout.ts` baru plus aset khasnya; aset hanya diunduh lewat `A
 
 ## Kepulauan dan bioma
 
-`shared/islands.ts` mendefinisikan setiap pulau sebagai gabungan kapsul (posisi + radius di kedua ujung) dan satu bioma. `landAt(x, z)` menghasilkan jarak ke garis pantai dalam meter, ditambah noise untuk teluk dan tanjung. Dari jarak itu terrain membentuk pantai, dangkalan, lalu laut dalam. Jalan yang melintasi selat otomatis menjadi gosong pasir.
+`shared/islands.ts` mendefinisikan setiap pulau sebagai gabungan kapsul (posisi + radius di kedua ujung) dan satu bioma. `landAt(x, z)` menghasilkan jarak ke garis pantai dalam meter, ditambah noise untuk teluk dan tanjung. Dari jarak itu terrain membentuk tebing pesisir dengan teluk berpasir sesekali, dangkalan, lalu laut dalam. Jalan yang melintasi selat otomatis menjadi gosong pasir.
+
+Pedalaman didominasi dataran tinggi: `HIGHLAND` di `terrain.ts` mengatur tinggi plateau, pegunungan, dan porsi pantai per bioma. Jalan diberi lembah selebar `ROAD_VALLEY` supaya tetap bisa dilalui berjalan kaki. Pulau melayang ada di `ISLES` (`layout.ts`) dan bisa didarati.
 
 - Menambah pulau: tambahkan satu entri di `ISLANDS`, lalu jalankan `node tools/build-map.mjs` untuk memperbarui gambar peta.
 - Bioma mengatur karst (`PEAK_STYLE`), rumput (`GRASS`), pohon (`COVER`), warna tanah (`world/flow.ts`), dan warna peta (`mapPaint.ts`).
+
+## Kultivasi dan gerak
+
+- `shared/motor.ts` menangani jalan, renang, kuda, terbang, dash, dan jurus dalam satu simulasi. Jurus hanya mengubah state (`act`, cooldown); gambarnya dibuat `TechniqueEffects`.
+- `shared/cultivation.ts` memetakan Qi ke level dan realm. Meditasi memberi Qi, lebih banyak di tempat tinggi. Level memengaruhi kecepatan terbang dan stamina.
+
+## Lobi
+
+`LobbyScene` adalah scene terpisah yang meminjam hero dan kuda dari dunia, dengan susunan lampu yang sama supaya shader tidak dikompilasi dua kali. Selama lobi tampil, tile di sekitar karakter terpilih sudah dimuat.
 
 ## Tier kualitas
 

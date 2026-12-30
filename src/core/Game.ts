@@ -4,20 +4,23 @@ import {
 } from 'three';
 import { AssetManager, type AssetName } from '../assets/AssetManager';
 import { InputManager } from '../input/InputManager';
-import { LocalCharacterStore, SAVE_VERSION, type CharacterRecord, type CharacterStore } from '../persistence/CharacterStore';
+import { LocalCharacterStore, type CharacterStore, type Roster } from '../persistence/CharacterStore';
 import { saveSettings, type Settings } from '../persistence/settings';
 import { FollowCamera } from '../player/FollowCamera';
 import { HorseView } from '../player/HorseView';
 import { LocalPlayer } from '../player/LocalPlayer';
 import { PlayerView } from '../player/PlayerView';
+import { TechniqueEffects } from '../player/TechniqueEffects';
 import { CollisionWorld } from '../shared/collision';
 import { tileKey, tileOf } from '../shared/config';
-import { landAt } from '../shared/islands';
+import { cultivationOf, QI_PER_LANDMARK } from '../shared/cultivation';
+import { landAt, type Biome } from '../shared/islands';
 import { LANDMARKS } from '../shared/layout';
 import { damp } from '../shared/math';
-import { Button, createCharacter } from '../shared/motor';
+import { Lobby } from '../ui/Lobby';
+import { Button, createCharacter, type CharacterState } from '../shared/motor';
 import { Hud } from '../ui/Hud';
-import type { TextKey } from '../ui/i18n';
+import { t, type TextKey } from '../ui/i18n';
 import { MapView } from '../ui/MapView';
 import { TouchControls } from '../ui/TouchControls';
 import { Architecture, createArchitectureMaterial, createLayerTexture, haloPixels } from '../world/architecture/Architecture';
@@ -26,11 +29,13 @@ import { Grass } from '../world/Grass';
 import { GroundMaps } from '../world/GroundMaps';
 import { Scenery } from '../world/Scenery';
 import { Sky } from '../world/Sky';
+import { SkyLanterns } from '../world/SkyLanterns';
 import { TerrainRenderer } from '../world/TerrainRenderer';
 import { TileStreamer } from '../world/TileStreamer';
 import { Vegetation } from '../world/Vegetation';
 import { NO_REFLECT_LAYER, Water } from '../world/Water';
 import { Exploration } from './Exploration';
+import { LobbyScene } from './LobbyScene';
 import { PerfMonitor } from './PerfMonitor';
 import { AdaptiveQuality, detectTier } from './Quality';
 
@@ -39,6 +44,7 @@ const SAVE_INTERVAL = 5;
 /** Radius that must be present before the player may enter. */
 const ENTRY_DISTANCE = 230;
 const WATER_NEAR = 420;
+const LANTERN_INTERVAL = 0.6;
 
 /** Everything that exists once the critical assets have arrived. */
 interface World {
@@ -55,6 +61,9 @@ interface World {
   camera: FollowCamera;
   map: MapView;
   exploration: Exploration;
+  effects: TechniqueEffects;
+  lanterns: SkyLanterns;
+  stage: LobbyScene;
 }
 
 export class Game {
@@ -72,16 +81,21 @@ export class Game {
   private world: World | null = null;
   private horse: HorseView | null = null;
   private lastFrame = 0;
-  private idle = 0;
   private environment: Texture | null = null;
   private frames = 0;
   private time = 0;
   private sinceSave = 0;
   private sinceExplore = 1;
   private readonly fog: FogExp2;
-  private name = 'Wang Lin';
+  private roster!: Roster;
+  private lobby!: Lobby;
+  private mode: 'lobby' | 'world' = 'lobby';
+  private entering = false;
+  private level = 0;
+  private lastLantern = 0;
   private readonly bootTime: TimeOfDay;
   private region: TextKey | null = null;
+  private temperature = 20;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly settings: Settings) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
@@ -112,7 +126,9 @@ export class Game {
       mapOpened: () => this.world?.map.open(this.world.player.view),
       settingsChanged: (s) => this.onSettings(s),
       togglePerf: (show) => this.perf.toggle(show),
-      respawn: () => this.world && Object.assign(this.world.player.state, createCharacter()),
+      recall: () => this.recall(),
+      lantern: () => this.releaseLantern(),
+      lobby: () => this.openLobby(),
     });
     this.input.enabled = false;
 
@@ -123,9 +139,9 @@ export class Game {
 
   /** Loads what is needed to stand in the world, reporting progress in 0..1. */
   async load(onProgress: (fraction: number) => void): Promise<void> {
-    const loading = (extra: number): void => onProgress(this.assets.progress(CRITICAL) * 0.7 + extra);
+    const loading = (extra: number): void => onProgress(this.assets.progress(CRITICAL) * 0.94 + extra);
     this.assets.onProgress = () => loading(0);
-    const [hero, detail, noise, normals, strip, saved] = await Promise.all([
+    const [hero, detail, noise, normals, strip, roster] = await Promise.all([
       this.assets.model('player.glb', 10),
       this.assets.texture('terrain-detail.webp', 9, 8),
       this.assets.texture('noise.webp', 9),
@@ -144,44 +160,142 @@ export class Game {
     const vegetation = new Vegetation(detail);
     const material = createArchitectureMaterial(createLayerTexture(strip));
     const architecture = new Architecture(material);
-    const scenery = new Scenery(noise, material);
+    const scenery = new Scenery(noise);
     const streamer = new TileStreamer(collision, [maps, terrain, vegetation, architecture]);
     const environment = (this.environment = sky.bakeEnvironment(this.renderer));
     const view = new PlayerView(hero, environment);
-    if (saved) this.name = saved.name;
-    const player = new LocalPlayer(collision, saved?.state);
+    this.roster = roster;
+    const player = new LocalPlayer(collision);
     const camera = new FollowCamera(player.state.yaw);
     camera.camera.layers.enable(NO_REFLECT_LAYER);
     const map = new MapView(collision.tiles, this.assets.url('world-map.webp'));
-    const exploration = new Exploration(saved?.discovered ?? []);
-    map.setDiscovered(exploration.found);
+    const exploration = new Exploration([]);
+    const effects = new TechniqueEffects();
+    const lanterns = new SkyLanterns();
+    const stage = new LobbyScene(noise, material, this.fog);
 
-    this.scene.add(terrain.group, water.mesh, grass.mesh, vegetation.group, architecture.group, scenery.group, view.root, sky.mesh);
-    this.world = { collision, streamer, terrain, water, grass, vegetation, architecture, scenery, player, view, camera, map, exploration };
+    this.scene.add(terrain.group, water.mesh, grass.mesh, vegetation.group, architecture.group, scenery.group, effects.group, lanterns.group, sky.mesh);
+    this.world = { collision, streamer, terrain, water, grass, vegetation, architecture, scenery, player, view, camera, map, exploration, effects, lanterns, stage };
+    this.lobby = new Lobby(roster, {
+      changed: () => this.selectCharacter(),
+      previewRobe: (robe) => this.world!.view.setRobe(robe),
+      start: (progress) => this.enterWorld(progress),
+    });
+    this.bindTurntable();
     this.applyQuality();
     this.resize();
 
     streamer.radius = this.quality.preset.viewDistance;
-    while (streamer.progress(ENTRY_DISTANCE) < 1 || architecture.pending > 0) {
-      streamer.update(player.state.x, player.state.z, 4);
-      architecture.update();
-      loading(streamer.progress(ENTRY_DISTANCE) * 0.2);
-      await new Promise((r) => setTimeout(r));
-    }
-    this.step(1 / 60, true);
-    await this.renderer.compileAsync(this.scene, camera.camera);
+    this.selectCharacter();
+    stage.adopt(view, null);
+    stage.update(view, 1 / 60);
+    await this.renderer.compileAsync(stage.scene, stage.camera);
     this.render();
     onProgress(1);
-    void this.stream();
-    this.idle = window.setInterval(() => this.warm(), 30);
   }
 
-  /** Uses the time before the player presses Enter to widen the world. */
-  private warm(): void {
+  /** Shows the character selection; the chosen character's surroundings keep loading behind it. */
+  start(): void {
+    this.lobby.show(true);
+    this.quality.settle();
+    this.lastFrame = performance.now();
+    this.renderer.setAnimationLoop((now) => this.frame(now));
+    void this.stream();
+  }
+
+  private selectCharacter(): void {
     const w = this.world!;
-    w.streamer.update(w.player.state.x, w.player.state.z, 3);
-    w.architecture.update();
-    w.terrain.update(w.camera.camera.position, 6);
+    const { state, discovered, robe, name } = this.lobby.selected;
+    w.player = new LocalPlayer(w.collision, state ?? {});
+    w.exploration = new Exploration(discovered);
+    w.map.setDiscovered(w.exploration.found);
+    w.view.setRobe(robe);
+    this.hud.setName(name);
+    this.level = cultivationOf(w.player.state.qi).level;
+    this.lobby.render();
+    void this.store.save(this.roster);
+  }
+
+  private readonly around = (radius: number): number => {
+    const w = this.world!;
+    const { x, z } = w.player.state;
+    w.streamer.update(x, z, 4);
+    return w.architecture.pending > 0 ? Math.min(0.95, w.streamer.progress(radius)) : w.streamer.progress(radius);
+  };
+
+  private async enterWorld(onProgress: (fraction: number) => void): Promise<void> {
+    if (this.entering) return;
+    this.entering = true;
+    const w = this.world!;
+    for (let f = this.around(ENTRY_DISTANCE); f < 1; f = this.around(ENTRY_DISTANCE)) {
+      onProgress(f);
+      w.architecture.update();
+      await new Promise((r) => setTimeout(r));
+    }
+    settleOnGround(w.player.state, w.collision);
+    this.scene.add(w.view.root);
+    if (this.horse) {
+      this.scene.add(this.horse.root);
+      this.horse.root.visible = false;
+    }
+    w.camera = new FollowCamera(w.player.state.yaw);
+    w.camera.camera.layers.enable(NO_REFLECT_LAYER);
+    w.camera.resize(this.canvas.clientWidth, this.canvas.clientHeight);
+    this.mode = 'world';
+    this.region = null;
+    // The last stage frame stays on screen until every world shader exists.
+    this.renderer.setAnimationLoop(null);
+    this.step(1 / 60, true);
+    await this.renderer.compileAsync(this.scene, w.camera.camera);
+    this.lobby.show(false);
+    this.hud.show(true);
+    this.input.enabled = true;
+    this.quality.settle();
+    this.lastFrame = performance.now();
+    this.renderer.setAnimationLoop((now) => this.frame(now));
+    this.entering = false;
+  }
+
+  private openLobby(): void {
+    const w = this.world;
+    if (!w || this.mode === 'lobby') return;
+    this.save();
+    document.exitPointerLock?.();
+    this.input.enabled = false;
+    this.hud.show(false);
+    this.mode = 'lobby';
+    w.stage.adopt(w.view, this.horse);
+    this.selectCharacter();
+    this.lobby.show(true);
+    this.resize();
+    this.quality.settle();
+  }
+
+  /** Dragging turns the hero on the stage. */
+  private bindTurntable(): void {
+    let last: number | null = null;
+    this.canvas.addEventListener('pointerdown', (e) => { last = this.mode === 'lobby' ? e.clientX : null; });
+    window.addEventListener('pointerup', () => { last = null; });
+    window.addEventListener('pointermove', (e) => {
+      if (last === null || this.mode !== 'lobby') return;
+      this.world!.stage.turn((e.clientX - last) * 0.01);
+      last = e.clientX;
+    });
+  }
+
+  private recall(): void {
+    if (this.mode !== 'world') return;
+    const { state } = this.world!.player;
+    const { seq, held, qi, health, stamina } = state;
+    Object.assign(state, createCharacter(), { seq, held, qi, health, stamina });
+    this.hud.announce(t('recalled'));
+  }
+
+  private releaseLantern(): void {
+    if (this.mode !== 'world' || this.time - this.lastLantern < LANTERN_INTERVAL) return;
+    this.lastLantern = this.time;
+    const { x, y, z, yaw } = this.world!.player.view;
+    this.world!.lanterns.release(x + Math.sin(yaw) * 0.9, y + 1.7, z + Math.cos(yaw) * 0.9);
   }
 
   /** Non-critical content arrives while the player is already able to move. */
@@ -191,16 +305,20 @@ export class Game {
       ['trees.glb', 5, (o) => w.vegetation.addTrees(o, this.renderer)],
       ['golem.glb', 3, (o) => w.architecture.addStatues(o)],
       ['crane.glb', 2, (o) => w.scenery.addCranes(o)],
-      ['dragon.glb', 1, (o) => w.scenery.addDragon(o)],
+      ['dragon.glb', 6, (o) => {
+        w.scenery.addDragon(o);
+        w.stage.addDragon(o);
+      }],
     ];
     const tasks = jobs.map(async ([name, priority, attach]) => {
       attach((await this.assets.model(name, priority)).scene);
       this.quality.settle(2);
     });
     if (this.quality.preset.heroHd) tasks.push(this.upgradeHero());
-    tasks.push(this.assets.model('horse.glb', 4).then((gltf) => {
+    tasks.push(this.assets.model('horse.glb', 7).then((gltf) => {
       this.horse = new HorseView(gltf);
-      this.scene.add(this.horse.root);
+      if (this.mode === 'lobby') w.stage.adopt(w.view, this.horse);
+      else this.scene.add(this.horse.root);
       this.hud.setMountReady();
       this.quality.settle(2);
     }));
@@ -213,20 +331,13 @@ export class Game {
     const [detailed, light] = await Promise.all([this.assets.model('player-hd.glb', 6), this.assets.model('player.glb', 6)]);
     const view = new PlayerView(detailed, this.environment!, light);
     await this.renderer.compileAsync(view.root, w.camera.camera, this.scene);
-    this.scene.remove(w.view.root);
-    this.scene.add(view.root);
+    view.setRobe(this.lobby.selected.robe);
+    w.view.root.removeFromParent();
     w.view.dispose();
     w.view = view;
+    if (this.mode === 'lobby') w.stage.adopt(view, this.horse);
+    else this.scene.add(view.root);
     this.quality.settle(2);
-  }
-
-  start(): void {
-    clearInterval(this.idle);
-    this.hud.show();
-    this.input.enabled = true;
-    this.quality.settle();
-    this.lastFrame = performance.now();
-    this.renderer.setAnimationLoop((now) => this.frame(now));
   }
 
   private frame(now: number): void {
@@ -237,9 +348,17 @@ export class Game {
     const t0 = performance.now();
     // Quality changes reallocate the canvas, so they must land before the frame is drawn.
     this.quality.sample(elapsed);
-    this.step(Math.min(elapsed / 1000, 0.1), false);
-    this.render();
+    const dt = Math.min(elapsed / 1000, 0.1);
     const w = this.world!;
+    if (this.mode === 'lobby') {
+      w.stage.update(w.view, dt);
+      if (!this.entering) {
+        this.around(ENTRY_DISTANCE);
+        w.architecture.update();
+        w.terrain.update(this.lookDir.set(w.player.state.x, 2, w.player.state.z), 2);
+      }
+    } else this.step(dt, false);
+    this.render();
     this.perf.frame(elapsed, performance.now() - t0, () => ({
       tier: this.quality.tier,
       scale: this.renderer.getPixelRatio(),
@@ -259,6 +378,8 @@ export class Game {
     const s = w.player.view;
     this.horse?.update(s, dt, (x, z, y) => w.collision.groundAt(x, z, y, 0));
     w.view.update(s, dt, this.horse);
+    w.effects.update(s, dt);
+    w.lanterns.update(dt);
     w.camera.update(input, s, w.collision, dt);
 
     const eye = w.camera.camera.position;
@@ -283,15 +404,20 @@ export class Game {
       const { exploration: e } = w;
       const reached = e.update(s.x, s.z);
       if (reached) {
-        this.hud.announce(reached as TextKey, true);
+        this.hud.announce(t(reached as TextKey), 'discovered');
+        w.player.state.qi += QI_PER_LANDMARK;
         w.map.setDiscovered(e.found);
       }
       const region = regionAt(s.x, s.z);
-      if (region !== this.region && !reached) this.hud.announce(region, false);
+      const { level, realm, stage } = cultivationOf(s.qi);
+      if (level > this.level) this.hud.announce(`${t(realm)} ${stage}`, 'breakthrough');
+      else if (region !== this.region && !reached) this.hud.announce(t(region));
+      this.level = level;
       this.region = region;
+      this.temperature = temperatureAt(s.x, s.y, s.z);
       this.hud.setQuest(e.found.size, LANDMARKS.length, e.nearest ? e.distance : null);
     }
-    this.hud.update(s, (w.exploration.current as TextKey | null) ?? this.region ?? 'sea');
+    this.hud.update(s, (w.exploration.current as TextKey | null) ?? this.region ?? 'sea', this.temperature);
     w.map.update(s, w.exploration.nearest, this.hud.mapOpen);
 
     this.sinceSave += dt;
@@ -308,6 +434,10 @@ export class Game {
   private render(): void {
     const w = this.world!;
     this.renderer.info.reset();
+    if (this.mode === 'lobby') {
+      this.renderer.render(w.stage.scene, w.stage.camera);
+      return;
+    }
     w.water.renderReflection(this.renderer, this.scene, w.camera.camera);
     this.renderer.render(this.scene, w.camera.camera);
   }
@@ -343,15 +473,13 @@ export class Game {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
     }
-    const cam: OrthographicCamera = this.sun.shadow.camera;
-    cam.left = cam.bottom = -p.shadowRange;
-    cam.right = cam.top = p.shadowRange;
-    cam.near = 1;
-    cam.far = 190;
-    cam.updateProjectionMatrix();
+    frameShadow(this.sun, p.shadowRange, 190);
 
     const w = this.world;
     if (!w) return;
+    w.stage.sun.castShadow = shadows;
+    if (shadows) w.stage.sun.shadow.mapSize.set(1024, 1024);
+    frameShadow(w.stage.sun, 9, 140);
     w.streamer.radius = w.terrain.radius = p.viewDistance;
     w.terrain.detail = p.terrainDetail;
     const triplanar = 'TRIPLANAR' in (w.terrain.material.defines ?? {});
@@ -372,7 +500,8 @@ export class Game {
     this.renderer.setSize(width, height, false);
     haloPixels.value = this.renderer.domElement.height / 2;
     this.world?.camera.resize(width, height);
-    if (this.lastFrame > 0) this.render();
+    this.world?.stage.resize(width, height);
+    if (this.lastFrame > 0 && !this.entering) this.render();
   }
 
   private onSettings(s: Settings): void {
@@ -391,12 +520,39 @@ export class Game {
   private save(): void {
     this.sinceSave = 0;
     const w = this.world;
-    if (!w) return;
-    const { x, y, z, yaw, health, stamina, grounded, swimming } = w.player.state;
-    if (!grounded && !swimming) return;
-    const record: CharacterRecord = { version: SAVE_VERSION, name: this.name, state: { x, y, z, yaw, health, stamina }, discovered: [...w.exploration.found], savedAt: Date.now() };
-    void this.store.save(record);
+    if (!w || this.mode !== 'world') return;
+    const { x, y, z, yaw, health, stamina, qi, stance, grounded, swimming } = w.player.state;
+    const flying = stance === 'flying';
+    if (!grounded && !swimming && !flying) return;
+    Object.assign(this.lobby.selected, { state: { x, y, z, yaw, health, stamina, qi, stance: flying ? 'flying' : 'foot' }, discovered: [...w.exploration.found], savedAt: Date.now() });
+    void this.store.save(this.roster);
   }
+}
+
+/** The land may have changed since the character was saved; never start inside it or drop from the sky. */
+function settleOnGround(s: CharacterState, world: CollisionWorld): void {
+  const ground = world.groundAt(s.x, s.z, s.y, 0.6);
+  if (s.y < ground) s.y = ground;
+  if (s.stance === 'flying') return;
+  s.grounded = s.y - ground < 0.3;
+  s.gliding = !s.grounded;
+}
+
+function frameShadow(sun: DirectionalLight, range: number, far: number): void {
+  const cam: OrthographicCamera = sun.shadow.camera;
+  cam.left = cam.bottom = -range;
+  cam.right = cam.top = range;
+  cam.near = 1;
+  cam.far = far;
+  cam.updateProjectionMatrix();
+}
+
+const CLIMATE: Record<Biome, number> = { meadow: 22, snow: -11, ash: 37, desert: 38, autumn: 15, blossom: 19, tropic: 30 };
+
+/** Degrees Celsius; mountains cool faster than in reality so height is felt. */
+function temperatureAt(x: number, y: number, z: number): number {
+  const { inland, island } = landAt(x, z);
+  return Math.round((inland < -60 ? 21 : CLIMATE[island.biome]) - Math.max(0, y) / 22);
 }
 
 function regionAt(x: number, z: number): TextKey {

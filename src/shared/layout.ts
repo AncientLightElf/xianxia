@@ -6,7 +6,7 @@ export interface Pad { x: number; z: number; r: number; h: number; falloff: numb
 export interface Peak { x: number; z: number; r: number; h: number }
 
 export type StructureKind =
-  | 'pavilion' | 'hall' | 'pagoda' | 'gate' | 'bridge' | 'dock' | 'plaza' | 'stoneLantern' | 'golem' | 'boat';
+  | 'pavilion' | 'hall' | 'pagoda' | 'gate' | 'bridge' | 'dock' | 'plaza' | 'stoneLantern' | 'golem' | 'boat' | 'isle';
 
 export interface Structure {
   kind: StructureKind;
@@ -18,7 +18,7 @@ export interface Structure {
   /** Footprint: width along local X, depth along local Z. */
   w: number;
   d: number;
-  /** Kind specific: roof sides for pavilions, tiers for halls/pagodas, rise for bridges. */
+  /** Kind specific: roof sides for pavilions, tiers for halls/pagodas, rise for bridges, seed for floating isles. */
   n: number;
 }
 
@@ -146,7 +146,7 @@ const lanterns = (x: number, z: number, spots: readonly (readonly [number, numbe
   spots.map(([dx, dz]) => at('stoneLantern', x + dx, z + dz, 0, 0.8, 0.8, 0));
 
 const settlement = (x: number, z: number, h: number): Site => ({
-  pad: { x, z, r: 44, h, falloff: 46 },
+  pad: { x, z, r: 44, h, falloff: 70 },
   structures: [
     at('plaza', x, z + 7, 0, 30, 22, 0), at('hall', x, z - 19, 0, 22, 13, 2),
     at('hall', x - 28, z - 4, Math.PI / 2, 13, 9, 1), at('hall', x + 28, z - 4, -Math.PI / 2, 13, 9, 1),
@@ -155,21 +155,31 @@ const settlement = (x: number, z: number, h: number): Site => ({
   ],
 });
 const temple = (x: number, z: number, h: number): Site => ({
-  pad: { x, z, r: 36, h, falloff: 50 },
+  pad: { x, z, r: 36, h, falloff: 80 },
   structures: [at('pagoda', x, z, 0, 17, 17, 7), at('gate', x, z + 30, 0, 10, 2, 0), at('golem', x - 8, z + 27, 0, 3, 3, 0), at('golem', x + 8, z + 27, 0, 3, 3, 0), ...lanterns(x, z, [[-13, 12], [13, 12]])],
 });
 const shrine = (x: number, z: number, h: number): Site => ({
-  pad: { x, z, r: 16, h, falloff: 34 },
+  pad: { x, z, r: 16, h, falloff: 60 },
   structures: [at('pavilion', x, z, 0, 8.4, 8.4, 8), ...lanterns(x, z, [[-7, 6], [7, 6]])],
 });
 
-const SITES: readonly Site[] = [
-  settlement(1560, 1310, 3), settlement(300, -2600, 16), settlement(-600, 3000, 11), settlement(3900, 616, 12),
-  temple(-2100, -1400, 22), temple(3400, -1800, 7), shrine(-2800, 900, 18),
+export const SITES: readonly Site[] = [
+  settlement(1560, 1310, 3), settlement(300, -2600, 60), settlement(-600, 3000, 40), settlement(3900, 616, 40),
+  temple(-2100, -1400, 78), temple(3400, -1800, 16), shrine(-2800, 900, 36),
+];
+
+/** Floating immortal isles, reachable by sword: x, z, elevation of the meadow on top, radius. */
+const ISLES: readonly (readonly [number, number, number, number])[] = [
+  [-6, -250, 182, 26], [84, -330, 244, 22], [236, -70, 178, 24], [-190, -170, 160, 17],
+  [430, 640, 178, 34], [620, 560, 214, 22], [-690, -300, 190, 30], [-860, -160, 236, 20], [1220, 980, 182, 28], [1700, 620, 218, 36],
+  [60, -1080, 205, 32], [170, -980, 240, 18], [420, -2820, 262, 38], [150, -2480, 214, 24], [760, -2720, 238, 26],
+  [-1960, -1180, 236, 34], [-2260, -1560, 268, 28], [-2520, -1240, 300, 22], [-2640, 760, 220, 32], [-2960, 1080, 254, 24],
+  [-420, 2860, 176, 34], [-800, 3180, 216, 30], [-240, 2560, 150, 20], [3740, 460, 180, 34], [4060, 820, 214, 26],
+  [3240, -1980, 172, 36], [3600, -1640, 208, 28], [3080, -1660, 190, 20],
 ];
 
 export const PADS: readonly Pad[] = [...VALLEY_PADS, ...SITES.map((s) => s.pad)];
-export const STRUCTURES: readonly Structure[] = [...VALLEY, ...SITES.flatMap((s) => s.structures)];
+export const STRUCTURES: readonly Structure[] = [...VALLEY, ...SITES.flatMap((s) => s.structures), ...ISLES.map(([x, z, y, r], i) => at('isle', x, z, i * 1.7, r * 2, r * 2, i + 1, y))];
 
 export const LANDMARKS: readonly Landmark[] = [
   { id: 'dock', x: -34, z: 80, r: 18 },

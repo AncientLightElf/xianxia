@@ -53,7 +53,7 @@ export const ISLANDS: readonly Island[] = [
 
 /** Broad mountains that give each island its own skyline. */
 export interface Massif { x: number; z: number; r: number; h: number; crater?: true }
-export const VOLCANO = { x: -2860, z: -1960, r: 760, h: 285, crater: true, lake: 95 } as const;
+export const VOLCANO = { x: -2860, z: -1960, r: 760, h: 340, crater: true, lake: 95 } as const;
 export const MASSIFS: readonly Massif[] = [
   VOLCANO,
   { x: -620, z: -3440, r: 760, h: 290 }, { x: 760, z: -3180, r: 520, h: 170 },

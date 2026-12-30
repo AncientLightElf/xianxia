@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { BRIDGE_SEGMENTS, HALL_BASE, PAGODA_BASE, PAVILION_BASE, bridgeDeck, columnOffsets, type PlacedStructure } from '../../shared/collision';
 import type { StructureKind } from '../../shared/layout';
-import { lerp } from '../../shared/math';
+import { fbm, lerp } from '../../shared/math';
 import { MAT, type Builder } from './Builder';
 import { finial, hipRoof, polygon, railing, roof, steps } from './parts';
 
@@ -238,4 +238,26 @@ function stoneLantern(b: Builder): void {
   b.flames.push(new Vector3(0, 1.32, 0).applyMatrix4(b.matrix));
 }
 
-export const RECIPES: Partial<Record<StructureKind, Recipe>> = { pavilion, hall, pagoda, gate, bridge, dock, boat, plaza, stoneLantern };
+/** Floating immortal isle: a walkable meadow over a tapering, spiked root of rock. */
+function isle(b: Builder, s: PlacedStructure): void {
+  const r = s.w / 2;
+  const rim = (a: number): number => r * (1.04 + 0.1 * fbm(Math.cos(a) * 1.6 + s.n * 7, Math.sin(a) * 1.6, 3, 9));
+  const rock = (u: number, v: number): [number, number, number] => {
+    const a = -u * Math.PI * 2;
+    const [cx, cz] = [Math.cos(a), Math.sin(a)];
+    const q = rim(a) * ((1 - v) ** 0.72 * (0.86 + 0.42 * fbm(cx * 3 + v * 5, cz * 3 + s.n, 3, 13)) + 0.14 * (1 - v)) + 0.02;
+    return [cx * q, -0.25 - v * r * (1.3 + 0.7 * fbm(cx * 2.6 + s.n, cz * 2.6, 2, 17)), cz * q];
+  };
+  const [nu, nv] = b.fine ? [40, 14] : [18, 6];
+  b.patch(nu, nv, rock, (u, v) => [u * r * 0.7, v * r * 0.24], MAT.cliff, false, (u, v) => 0.7 + 0.55 * fbm(u * 26, v * 9, 2, s.n) - v * 0.25);
+  b.patch(nu, b.fine ? 5 : 2, (u, v) => {
+    const a = -u * Math.PI * 2;
+    const q = rim(a) * (1 - v);
+    return [Math.cos(a) * q, Math.min(0.02, v * 1.2 - 0.25), Math.sin(a) * q];
+  }, (u, v) => [Math.cos(u * 6.283) * (1 - v) * r * 0.3, Math.sin(u * 6.283) * (1 - v) * r * 0.3], MAT.moss, false, (u, v) => 0.85 + 0.5 * fbm(Math.cos(u * 6.283) * (1 - v) * 4, Math.sin(u * 6.283) * (1 - v) * 4, 2, s.n));
+  b.prism(0, 0, -0.2, 0.3, 3.2, 3.2, 6, MAT.paving);
+  b.prism(0, 0, 0.3, 3.3, 2.5, 2.5, 4, MAT.window, { phase: Math.PI / 4, cap: false, bays: 2 });
+  hipRoof(b, 3.6, 3.2, 3.3, 2.4, 0.9);
+}
+
+export const RECIPES: Partial<Record<StructureKind, Recipe>> = { pavilion, hall, pagoda, gate, bridge, dock, boat, plaza, stoneLantern, isle };
