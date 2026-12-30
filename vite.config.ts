@@ -15,6 +15,7 @@ export default defineConfig({
   define: { __ASSET_VERSION__: JSON.stringify(assetVersion()) },
   build: {
     target: 'es2022',
+    rollupOptions: { input: ['index.html', 'characters.html'] },
     chunkSizeWarningLimit: 900,
     assetsInlineLimit: 0,
   },
