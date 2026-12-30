@@ -1,0 +1,351 @@
+import { GRID_STEP, PLAY_HALF, TILE_CELLS, TILE_ROW, TILE_SIZE, WORLD_SEED } from './config';
+import { FALL_DIR, LAKE, LAKES, MESA, PADS, PATHS, PEAKS, RIVERS, ROADS, samplePolyline, type Peak } from './layout';
+import { clamp, fbm, lerp, mulberry32, noise2, ridged, smoothstep } from './math';
+
+const FAR = 1e3;
+/** Wilderness karst towers live one per cell. */
+const PEAK_CELL = 132;
+const ROAD_CLEAR = 46;
+
+/** Samples along curves, bucketed for fast lookup by position. */
+class CurveIndex {
+  private static readonly SIZE = 64;
+  private readonly buckets = new Map<number, number[]>();
+
+  constructor(curves: readonly { x: number; z: number; y: number }[][]) {
+    for (const c of curves) for (const p of c) {
+      const key = CurveIndex.key(Math.floor(p.x / CurveIndex.SIZE), Math.floor(p.z / CurveIndex.SIZE));
+      let b = this.buckets.get(key);
+      if (!b) this.buckets.set(key, (b = []));
+      b.push(p.x, p.z, p.y);
+    }
+  }
+
+  private static key(i: number, j: number): number {
+    return (j + 512) * 1024 + i + 512;
+  }
+
+  /** Flat x, z, y triples of every sample in the rectangle grown by `pad`. */
+  collect(x0: number, z0: number, x1: number, z1: number, pad: number): number[] {
+    const out: number[] = [];
+    const cell = (v: number): number => Math.floor(v / CurveIndex.SIZE);
+    for (let j = cell(z0 - pad); j <= cell(z1 + pad); j++)
+      for (let i = cell(x0 - pad); i <= cell(x1 + pad); i++) {
+        const b = this.buckets.get(CurveIndex.key(i, j));
+        if (b) for (const v of b) out.push(v);
+      }
+    return out;
+  }
+}
+
+const nearest = (samples: readonly number[], x: number, z: number): number => {
+  let best = FAR * FAR;
+  for (let i = 0; i < samples.length; i += 3) best = Math.min(best, (samples[i]! - x) ** 2 + (samples[i + 1]! - z) ** 2);
+  return Math.sqrt(best);
+};
+
+const RIVER_INDEX = RIVERS.map((r) => new CurveIndex([samplePolyline(r.points, 1.5)]));
+const ROAD_INDEX = new CurveIndex(ROADS.map((r) => samplePolyline(r, 4)));
+
+const RIM_PEAKS: readonly Peak[] = (() => {
+  const rnd = mulberry32(WORLD_SEED + 5);
+  const river = samplePolyline(RIVERS[1]!.points, 12);
+  const peaks: Peak[] = [...PEAKS];
+  for (let i = 0; i < 90 && peaks.length < 58; i++) {
+    const a = rnd() * Math.PI * 2;
+    const d = 300 + rnd() * 200;
+    const p = { x: Math.cos(a) * d, z: Math.sin(a) * d, r: 42 + rnd() * 34, h: 80 + rnd() * 90 };
+    if (river.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < p.r + 26)) continue;
+    if (peaks.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < (p.r + q.r) * 0.62)) continue;
+    peaks.push(p);
+  }
+  return peaks;
+})();
+
+function peaksNear(x0: number, z0: number, x1: number, z1: number): Peak[] {
+  const reach = (p: Peak): boolean => p.x + p.r + 14 > x0 && p.x - p.r - 14 < x1 && p.z + p.r + 14 > z0 && p.z - p.r - 14 < z1;
+  const out = RIM_PEAKS.filter(reach);
+  for (let j = Math.floor((z0 - 100) / PEAK_CELL); j <= Math.floor((z1 + 100) / PEAK_CELL); j++)
+    for (let i = Math.floor((x0 - 100) / PEAK_CELL); i <= Math.floor((x1 + 100) / PEAK_CELL); i++) {
+      const [cx, cz] = [(i + 0.5) * PEAK_CELL, (j + 0.5) * PEAK_CELL];
+      if (Math.hypot(cx, cz) < 640) continue;
+      const rnd = mulberry32((Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ WORLD_SEED) >>> 0);
+      const density = smoothstep(-0.12, 0.34, fbm(cx * 0.0011, cz * 0.0011, 2, WORLD_SEED + 210));
+      if (rnd() > 0.05 + density * 0.72) continue;
+      const p = { x: cx + (rnd() - 0.5) * 70, z: cz + (rnd() - 0.5) * 70, r: 40 + rnd() * 40, h: (60 + rnd() * 130) * (0.55 + 0.45 * density) };
+      if (reach(p)) out.push(p);
+    }
+  return out;
+}
+
+const lakeQ = (x: number, z: number): number =>
+  Math.hypot(x / LAKE.rx, z / LAKE.rz) * (1 + 0.09 * noise2(x * 0.03 + 7, z * 0.03, WORLD_SEED + 2) + 0.02 * noise2(x * 0.11, z * 0.11, WORLD_SEED + 3));
+
+function mesaHeight(x: number, z: number): number {
+  const dx = x - MESA.x;
+  const dz = z - MESA.z;
+  const d = Math.hypot(dx, dz);
+  if (d > MESA.base + 24) return 0;
+  const facing = d > 1 ? (dx * FALL_DIR[0] + dz * FALL_DIR[1]) / d : 0;
+  const cliff = smoothstep(0.55, 0.86, facing);
+  const outer = lerp(MESA.base, MESA.top + 9, cliff);
+  const crag = fbm(x * 0.06, z * 0.06, 3, WORLD_SEED + 31) * lerp(5, 2.5, cliff);
+  return MESA.h * (1 - clamp((d + crag * smoothstep(MESA.top - 4, MESA.top + 8, d) - MESA.top) / (outer - MESA.top), 0, 1));
+}
+
+/** Rolling plains, hills and lakes beyond the valley. */
+function wildHeight(x: number, z: number, rr: number): number {
+  const hills = smoothstep(-0.05, 0.5, fbm(x * 0.0019, z * 0.0019, 3, WORLD_SEED + 201));
+  let h = 7 + fbm(x * 0.006, z * 0.006, 4, WORLD_SEED + 202) * 5 + hills * (20 + 14 * fbm(x * 0.009, z * 0.009, 3, WORLD_SEED + 203)) + fbm(x * 0.07, z * 0.07, 2, WORLD_SEED + 8) * 0.45;
+  let lake = smoothstep(0.24, 0.4, fbm(x * 0.0016, z * 0.0016, 3, WORLD_SEED + 204)) * smoothstep(640, 900, rr);
+  for (const l of LAKES) {
+    const q = Math.hypot((x - l.x) / l.rx, (z - l.z) / l.rz);
+    if (q < 1.4) lake = Math.max(lake, 1 - smoothstep(0.72, 1.12, q + 0.1 * noise2(x * 0.02, z * 0.02, WORLD_SEED + 205)));
+  }
+  if (lake > 0) h = lerp(h, -6, lake);
+  return h + 170 * smoothstep(PLAY_HALF - 260, PLAY_HALF + 40, Math.max(Math.abs(x), Math.abs(z)));
+}
+
+/** `gorge` opens the rim along the river, `road` along long-distance roads (both 0 = open, 1 = untouched). */
+function naturalHeight(x: number, z: number, peaks: readonly Peak[], gorge: number, road: number): number {
+  const rr = Math.hypot(x, z);
+  const inner = 1 - smoothstep(430, 640, rr);
+  let h = 0;
+  if (inner > 0) h += inner * (4.2 + fbm(x * 0.011, z * 0.011, 4, WORLD_SEED) * 5.5 + smoothstep(120, 300, rr) * 9 + fbm(x * 0.07, z * 0.07, 2, WORLD_SEED + 8) * 0.45);
+  if (inner < 1) h += (1 - inner) * wildHeight(x, z, rr);
+
+  if (rr > 220 && rr < 780) {
+    const warp = fbm(x * 0.008, z * 0.008, 3, WORLD_SEED + 11) * 60;
+    const rim = smoothstep(285, 500, rr + warp) * (1 - smoothstep(520, 700, rr + warp)) * gorge * road;
+    if (rim > 0) h += rim * (46 + 120 * ridged(x * 0.0085, z * 0.0085, 5, WORLD_SEED + 21));
+  }
+
+  if (peaks.length > 0 && road > 0) {
+    const wx = x + fbm(x * 0.045, z * 0.045, 3, WORLD_SEED + 41) * 13;
+    const wz = z + fbm(x * 0.045 + 40, z * 0.045, 3, WORLD_SEED + 42) * 13;
+    let ridge = -1;
+    let bedding = 0;
+    for (const p of peaks) {
+      const dx = wx - p.x;
+      const dz = wz - p.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > p.r * p.r) continue;
+      if (ridge < 0) {
+        ridge = 0.86 + 0.2 * ridged(x * 0.03, z * 0.03, 4, WORLD_SEED + 51);
+        bedding = fbm(x * 0.021, z * 0.021, 2, WORLD_SEED + 61) * 0.9;
+      }
+      const t = Math.sqrt(d2) / p.r;
+      const crag = p.h * (0.8 * (1 - smoothstep(0.42, 0.86, t)) + 0.2 * (1 - smoothstep(0.1, 1, t))) * ridge;
+      // Eroded strata: ledges catch shrubs and break up the cliff faces.
+      const strata = crag / 24 + bedding;
+      const ledge = (Math.floor(strata) + smoothstep(0.28, 0.9, strata - Math.floor(strata)) - strata) * 24;
+      h += (crag + ledge * 0.8 * smoothstep(12, 40, crag)) * (gorge * 0.5 + 0.5) * road;
+    }
+  }
+
+  const mesa = mesaHeight(x, z);
+  if (mesa > 0) h = Math.max(lerp(h, 4, clamp(mesa / 14, 0, 1)), mesa + Math.min(h, 5) * (1 - mesa / MESA.h));
+
+  if (rr < 180) {
+    const q = lakeQ(x, z);
+    if (q < 1.3) h = lerp(-7, Math.min(h, lerp(1.1, h, smoothstep(1.04, 1.3, q))), smoothstep(0.62, 1.12, q));
+  }
+  return h;
+}
+
+const PADS_REACH = (x0: number, z0: number, x1: number, z1: number) =>
+  PADS.filter((p) => p.x + p.r + p.falloff > x0 && p.x - p.r - p.falloff < x1 && p.z + p.r + p.falloff > z0 && p.z - p.r - p.falloff < z1);
+
+/** Elevation before paths are graded in. */
+function composeHeight(x: number, z: number, peaks: readonly Peak[], pads: typeof PADS, rivers: readonly number[], roadDistance: number): number {
+  const main = RIVERS[1]!;
+  let h = naturalHeight(x, z, peaks, smoothstep(main.width, main.valley + main.width, rivers[1]!), smoothstep(7, ROAD_CLEAR, roadDistance));
+  for (const p of pads) {
+    const d = Math.hypot(x - p.x, z - p.z);
+    if (d < p.r + p.falloff) h = lerp(p.h, h, smoothstep(p.r, p.r + p.falloff, d));
+  }
+  for (let k = 0; k < RIVERS.length; k++) {
+    const r = RIVERS[k]!;
+    const d = rivers[k]!;
+    if (d >= r.valley) continue;
+    const half = r.width * (1 + 0.18 * noise2(x * 0.05, z * 0.05, WORLD_SEED + 61)) * 0.72;
+    const bank = Math.min(h, lerp(1, h, smoothstep(half, r.valley, d)));
+    h = lerp(Math.min(-r.depth, h), bank, smoothstep(half * 0.45, half * 1.25, d));
+  }
+  return h;
+}
+
+/** Evaluates a single point. Tiles are far cheaper for anything dense. */
+export function baseHeight(x: number, z: number): number {
+  const rivers = RIVERS.map((r, k) => nearest(RIVER_INDEX[k]!.collect(x, z, x, z, r.valley + r.width), x, z));
+  return composeHeight(x, z, peaksNear(x, z, x, z), PADS_REACH(x, z, x, z), rivers, nearest(ROAD_INDEX.collect(x, z, x, z, ROAD_CLEAR), x, z));
+}
+
+interface Track { points: readonly (readonly [number, number, number?])[]; x0: number; z0: number; x1: number; z1: number; index: CurveIndex | null }
+
+const TRACKS: Track[] = [...PATHS, ...ROADS].map((points) => {
+  const xs = points.map((p) => p[0]);
+  const zs = points.map((p) => p[1]);
+  return { points, x0: Math.min(...xs) - 40, x1: Math.max(...xs) + 40, z0: Math.min(...zs) - 40, z1: Math.max(...zs) + 40, index: null };
+});
+
+/** Grading a road samples its whole length, so it happens once, on first contact. */
+function trackIndex(track: Track): CurveIndex {
+  if (track.index) return track.index;
+  const s = samplePolyline(track.points, 1);
+  const fixed = s.map((p) => !Number.isNaN(p.y));
+  for (let i = 0; i < s.length; i++) {
+    const p = s[i]!;
+    // Long roads probe every 4 m and interpolate; the smoothing below hides the difference.
+    if (fixed[i]) continue;
+    if (s.length < 700 || i % 4 === 0 || i > s.length - 5) p.y = Math.max(1.5, baseHeight(p.x, p.z));
+    else p.y = s[i - 1]!.y;
+  }
+  const passes = s.length < 700 ? 24 : 160;
+  for (let pass = 0; pass < passes; pass++)
+    for (let i = 1; i < s.length - 1; i++) if (!fixed[i]) s[i]!.y = (s[i - 1]!.y + s[i]!.y * 2 + s[i + 1]!.y) / 4;
+  return (track.index = new CurveIndex([s]));
+}
+
+export interface TerrainTile {
+  tx: number;
+  tz: number;
+  /** Cell stride the heights were evaluated at: 1 near the player, 2 in the distance. */
+  detail: number;
+  /** TILE_ROW x TILE_ROW elevations, shared edges included. */
+  heights: Float32Array;
+  /** TILE_CELLS x TILE_CELLS RGBA8: normal.x, normal.z, path mask, grass density. */
+  surface: Uint8Array;
+  /** Distance to the closest path centreline at TILE_ROW x TILE_ROW points, clamped. */
+  pathDistance: Float32Array;
+  low: number;
+}
+
+/** Synthesises one tile from nothing but its coordinates. Neighbours agree on shared edges. */
+export function generateTile(tx: number, tz: number, detail: 1 | 2): TerrainTile {
+  const step = GRID_STEP * detail;
+  // One extra sample on each side gives seamless normals.
+  const n = TILE_CELLS / detail + 3;
+  const ox = tx * TILE_SIZE - step;
+  const oz = tz * TILE_SIZE - step;
+  const [x1, z1] = [ox + (n - 1) * step, oz + (n - 1) * step];
+  const count = n * n;
+
+  const stamp = (samples: readonly number[], radius: number, elevation?: Float32Array): Float32Array => {
+    const dist = new Float32Array(count).fill(FAR);
+    for (let s = 0; s < samples.length; s += 3) {
+      const [sx, sz, sy] = [samples[s]!, samples[s + 1]!, samples[s + 2]!];
+      const i0 = Math.max(0, Math.ceil((sx - radius - ox) / step));
+      const i1 = Math.min(n - 1, Math.floor((sx + radius - ox) / step));
+      const j0 = Math.max(0, Math.ceil((sz - radius - oz) / step));
+      const j1 = Math.min(n - 1, Math.floor((sz + radius - oz) / step));
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const dx = ox + i * step - sx;
+          const dz = oz + j * step - sz;
+          const d = dx * dx + dz * dz;
+          const k = j * n + i;
+          if (d < dist[k]!) {
+            dist[k] = d;
+            if (elevation) elevation[k] = sy;
+          }
+        }
+    }
+    for (let k = 0; k < count; k++) if (dist[k]! !== FAR) dist[k] = Math.sqrt(dist[k]!);
+    return dist;
+  };
+
+  const rivers = RIVERS.map((r, k) => stamp(RIVER_INDEX[k]!.collect(ox, oz, x1, z1, r.valley + r.width), 31));
+  const wide = RIVERS[1]!.valley + RIVERS[1]!.width;
+  if (wide > 31) rivers[1] = stampWide(RIVER_INDEX[1]!.collect(ox, oz, x1, z1, wide));
+  const roads = stampWide(ROAD_INDEX.collect(ox, oz, x1, z1, ROAD_CLEAR));
+
+  function stampWide(samples: readonly number[]): Float32Array {
+    const dist = new Float32Array(count).fill(FAR);
+    if (samples.length === 0) return dist;
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) dist[k] = Math.min(FAR, nearest(samples, ox + i * step, oz + j * step));
+    return dist;
+  }
+
+  const peaks = peaksNear(ox, oz, x1, z1);
+  const pads = PADS_REACH(ox, oz, x1, z1);
+  const grid = new Float32Array(count);
+  const near = [FAR, FAR];
+  for (let j = 0, k = 0; j < n; j++)
+    for (let i = 0; i < n; i++, k++) {
+      near[0] = rivers[0]![k]!;
+      near[1] = rivers[1]![k]!;
+      grid[k] = composeHeight(ox + i * step, oz + j * step, peaks, pads, near, roads[k]!);
+    }
+
+  const trackSamples: number[] = [];
+  for (const t of TRACKS) if (t.x1 > ox && t.x0 < x1 && t.z1 > oz && t.z0 < z1) for (const v of trackIndex(t).collect(ox, oz, x1, z1, 14)) trackSamples.push(v);
+  const trackY = new Float32Array(count);
+  const track = stamp(trackSamples, 14, trackY);
+  for (let k = 0; k < count; k++) if (track[k]! < 11) grid[k] = lerp(trackY[k]!, grid[k]!, smoothstep(2.4, 11, track[k]!));
+
+  const heights = new Float32Array(TILE_ROW * TILE_ROW);
+  const pathDistance = new Float32Array(TILE_ROW * TILE_ROW);
+  const sample = (field: Float32Array, i: number, j: number): number => {
+    if (detail === 1) return field[(j + 1) * n + i + 1]!;
+    const [a, b] = [(i >> 1) + 1, (j >> 1) + 1];
+    const [fx, fz] = [(i & 1) / 2, (j & 1) / 2];
+    const k = b * n + a;
+    return lerp(lerp(field[k]!, field[k + 1]!, fx), lerp(field[k + n]!, field[k + n + 1]!, fx), fz);
+  };
+  let low = Infinity;
+  for (let j = 0, k = 0; j < TILE_ROW; j++)
+    for (let i = 0; i < TILE_ROW; i++, k++) {
+      heights[k] = sample(grid, i, j);
+      pathDistance[k] = sample(track, i, j);
+      low = Math.min(low, heights[k]!);
+    }
+
+  return { tx, tz, detail, heights, pathDistance, low, surface: buildSurface(tx, tz, (i, j) => sample(grid, i, j), pathDistance, pads, detail) };
+}
+
+function buildSurface(tx: number, tz: number, height: (i: number, j: number) => number, pathDistance: Float32Array, pads: typeof PADS, detail: number): Uint8Array {
+  const surface = new Uint8Array(TILE_CELLS * TILE_CELLS * 4);
+  for (let j = 0, k = 0; j < TILE_CELLS; j++)
+    for (let i = 0; i < TILE_CELLS; i++, k += 4) {
+      const h = height(i, j);
+      const nx = height(i - detail, j) - height(i + detail, j);
+      const nz = height(i, j - detail) - height(i, j + detail);
+      const run = 2 * GRID_STEP * detail;
+      const len = Math.hypot(nx, run, nz);
+      const x = tx * TILE_SIZE + i * GRID_STEP;
+      const z = tz * TILE_SIZE + j * GRID_STEP;
+      const d = pathDistance[j * TILE_ROW + i]!;
+      const path = d > 6 ? 0 : 1 - smoothstep(1.5, 3.4, d + noise2(x * 0.35, z * 0.35, WORLD_SEED + 71) * 0.7);
+      let grass = smoothstep(0.74, 0.86, run / len) * smoothstep(0.7, 1.5, h) * (1 - path) * (1 - smoothstep(60, 110, h));
+      if (grass > 0) {
+        grass *= clamp(0.87 + 0.38 * fbm(x * 0.05, z * 0.05, 3, WORLD_SEED + 81), 0, 1);
+        for (const p of pads) grass *= 0.25 + 0.75 * smoothstep(p.r * 0.75, p.r + 3, Math.hypot(x - p.x, z - p.z));
+      }
+      surface[k] = Math.round((nx / len) * 127 + 128);
+      surface[k + 1] = Math.round((nz / len) * 127 + 128);
+      surface[k + 2] = Math.round(path * 255);
+      surface[k + 3] = Math.round(grass * 255);
+    }
+  return surface;
+}
+
+/** Height inside a tile's own square, matching the rendered LOD0 triangles exactly. */
+export function tileHeight(tile: TerrainTile, x: number, z: number): number {
+  const gx = clamp((x - tile.tx * TILE_SIZE) / GRID_STEP, 0, TILE_CELLS - 0.0001);
+  const gz = clamp((z - tile.tz * TILE_SIZE) / GRID_STEP, 0, TILE_CELLS - 0.0001);
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const fx = gx - ix;
+  const fz = gz - iz;
+  const i = iz * TILE_ROW + ix;
+  const h = tile.heights;
+  const h10 = h[i + 1]!;
+  const h01 = h[i + TILE_ROW]!;
+  if (fx + fz <= 1) {
+    const h00 = h[i]!;
+    return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
+  }
+  const h11 = h[i + TILE_ROW + 1]!;
+  return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+}

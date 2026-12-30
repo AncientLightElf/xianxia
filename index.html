@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Immortal Realms</title>
+    <meta name="claude:search" content="Immortal Realms, a browser xianxia cultivation game in 3D. Walk, sprint, jump, swim, ride a horse and meditate around a karst valley with a lake, waterfall, pagoda and cherry trees. Playable with touch joystick or keyboard and mouse. Phase 1 world foundation." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b1a26" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2323323a'/%3E%3Cpath d='M4 14c5-1 9-4 12-8 3 4 7 7 12 8M8 14v12M24 14v12M6 26h20M13 26v-7h6v7' fill='none' stroke='%23f0d9a6' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="preload" as="image" href="./assets/key-art.webp" fetchpriority="high" />
+    <link rel="stylesheet" href="/src/ui/hud.css" />
+  </head>
+  <body>
+    <canvas id="game" tabindex="-1"></canvas>
+
+    <div id="hud" hidden>
+      <section class="status">
+        <div class="portrait"><canvas id="portrait" width="144" height="144"></canvas></div>
+        <div class="vitals">
+          <strong id="name">Wang Lin</strong>
+          <div class="bar health"><i id="bar-health"></i><span id="text-health"></span></div>
+          <div class="bar stamina"><i id="bar-stamina"></i><span id="text-stamina"></span></div>
+        </div>
+      </section>
+
+      <section class="quest">
+        <span data-icon="compass"></span>
+        <div><strong><span data-t="explore"></span> <em id="quest-count"></em></strong><p id="quest-text"></p></div>
+      </section>
+
+      <section class="corner">
+        <nav>
+          <button id="btn-fullscreen" class="round" data-icon="fullscreen" data-label="fullscreen"></button>
+          <button id="btn-settings" class="round" data-icon="settings" data-label="settings"></button>
+        </nav>
+        <div>
+          <button id="minimap" data-label="map">
+            <span id="mini-world"></span>
+            <span id="mini-guide" hidden></span>
+            <svg id="mini-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 16 17l-6-3.500L4 17Z" /></svg>
+          </button>
+          <p id="region"></p>
+        </div>
+      </section>
+
+      <div id="stick-zone"><div id="stick"><div id="knob"></div></div></div>
+
+      <section class="hotbar">
+        <button id="slot-mount" data-icon="mount" disabled><b data-t="mount"></b><kbd>1</kbd></button>
+        <button id="slot-meditate" data-icon="meditate"><b data-t="meditate"></b><kbd>2</kbd></button>
+        <button id="slot-map" data-icon="map"><b data-t="map"></b><kbd>3</kbd></button>
+      </section>
+
+      <section class="actions">
+        <button id="btn-sprint" data-icon="sprint" data-label="sprint" aria-pressed="false"></button>
+        <button id="btn-jump" data-icon="jump" data-label="jump"></button>
+      </section>
+
+      <p class="keys" data-t="keys"></p>
+      <div id="toast" role="status"></div>
+      <pre id="perf" hidden></pre>
+
+      <div id="panel-map" class="panel" hidden>
+        <div class="sheet map">
+          <header><h2 data-t="world"></h2><button class="round" data-close data-icon="close" data-label="close"></button></header>
+          <div id="big-map"></div>
+        </div>
+      </div>
+
+      <div id="panel-settings" class="panel" hidden>
+        <div class="sheet">
+          <header><h2 data-t="settings"></h2><button class="round" data-close data-icon="close" data-label="close"></button></header>
+          <div class="rows">
+            <div class="row"><span data-t="graphics"></span><div class="choice" data-set="quality"><button value="auto" data-t="auto"></button><button value="low" data-t="low"></button><button value="medium" data-t="medium"></button><button value="high" data-t="high"></button><button value="ultra" data-t="ultra"></button></div></div>
+            <div class="row"><span data-t="fps"></span><div class="choice" data-set="fpsCap"><button value="30">30</button><button value="60">60</button></div></div>
+            <div class="row"><span data-t="time"></span><div class="choice" data-set="time"><button value="day" data-t="day"></button><button value="dusk" data-t="dusk"></button></div></div>
+            <div class="row"><span data-t="language"></span><div class="choice" data-set="language"><button value="id">Indonesia</button><button value="en">English</button></div></div>
+            <label class="row"><span data-t="sensitivity"></span><input id="set-sensitivity" type="range" min="0.4" max="2.2" step="0.1" /></label>
+            <label class="row"><span data-t="autoFollow"></span><input id="set-follow" type="checkbox" /></label>
+            <label class="row"><span data-t="perf"></span><input id="set-perf" type="checkbox" /></label>
+            <div class="row"><button id="btn-respawn" class="plain" data-t="respawn"></button></div>
+            <details>
+              <summary data-t="credits"></summary>
+              <p>Horse — MAXDESIGN-3D (CC BY 4.0). School Of Dragons Sand Wraith — SunbeamzDaAnimator (CC BY 4.0). Spirit crane and talisman golem — gaojing-ops, Shan He Xing, made with Tripo Studio (CC BY 4.0). Trees generated with ez-tree by Daniel Greenheck (MIT). All models were simplified, recoloured or re-textured.</p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="boot">
+      <img src="./assets/key-art.webp" alt="" />
+      <div class="logo"><h1>Immortal Realms</h1><p>The Eternal Ascension</p></div>
+      <div class="load">
+        <p><span id="boot-text" data-t="loading">Loading World…</span><output id="boot-percent">0%</output></p>
+        <div class="track"><i id="boot-bar"></i></div>
+      </div>
+      <button id="boot-enter" hidden></button>
+      <p class="tip" data-t="tip">In this vast world, seek the path of immortality…</p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
