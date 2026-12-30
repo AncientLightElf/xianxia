@@ -12,12 +12,26 @@ import type { StreamedTile, TileLayer } from './TileStreamer';
 
 type TreeSpecies = Exclude<Species, 'rock'>;
 const TREES = SPECIES.filter((s): s is TreeSpecies => s !== 'rock');
-const TINTS: Record<TreeSpecies, [Color, Color]> = {
-  pine: [new Color('#7fb07a'), new Color('#b4d08f')],
-  oak: [new Color('#8fd070'), new Color('#d9e88a')],
-  sakura: [new Color(0.95, 0.5, 1.12), new Color(1.05, 0.78, 1.3)],
-  bamboo: [new Color('#c4e88f'), new Color('#eef7a8')],
+type Range = readonly [Color, Color];
+/** Leaf tints per palette: lush, autumn, frost, scorched. */
+const TINTS: Record<TreeSpecies, readonly Range[]> = {
+  pine: [
+    [new Color('#7fb07a'), new Color('#b4d08f')], [new Color(0.62, 0.62, 0.3), new Color(0.9, 0.7, 0.3)],
+    [new Color(1.5, 1.2, 3.6), new Color(3.1, 2.4, 7.5)], [new Color(0.42, 0.24, 0.24), new Color(0.75, 0.42, 0.3)],
+  ],
+  oak: [
+    [new Color('#8fd070'), new Color('#d9e88a')], [new Color(2.5, 0.34, 0.16), new Color(3.3, 1.35, 0.2)],
+    [new Color(2, 1.7, 3), new Color(3, 2.6, 4.4)], [new Color(1.1, 0.62, 0.4), new Color(1.5, 0.95, 0.5)],
+  ],
+  sakura: [
+    [new Color(0.95, 0.5, 1.12), new Color(1.05, 0.78, 1.3)], [new Color(0.95, 0.16, 0.14), new Color(1.05, 0.42, 0.2)],
+    [new Color(0.9, 0.95, 1.4), new Color(1, 1.1, 1.5)], [new Color(0.7, 0.4, 0.5), new Color(0.8, 0.5, 0.5)],
+  ],
+  bamboo: [[new Color('#c4e88f'), new Color('#eef7a8')]],
+  palm: [[new Color(0.42, 0.5, 0.3), new Color(0.72, 0.72, 0.4)]],
 };
+
+const ROCK_TONE = [new Color(1, 1, 1), new Color(1.05, 0.9, 0.78), new Color(1.35, 1.45, 1.7), new Color(0.98, 0.56, 0.4)] as const;
 
 export interface VegetationSettings {
   /** Distance at which full meshes give way to impostors. */
@@ -31,7 +45,7 @@ interface Lod { meshes: InstancedMesh[]; matrices: InstancedBufferAttribute; tin
 interface Layer { species: Species; near: Lod; far: Lod }
 interface Patch { x: number; z: number; sets: Record<Species, { data: Float32Array; matrices: Float32Array }> }
 
-const NEAR_CAPACITY: Record<Species, number> = { pine: 300, oak: 260, sakura: 120, bamboo: 200, rock: 420 };
+const NEAR_CAPACITY: Record<Species, number> = { pine: 300, oak: 260, sakura: 120, bamboo: 200, palm: 220, rock: 420 };
 const FAR_CAPACITY = 9000;
 const HALF_TILE = TILE_SIZE / 2;
 
@@ -168,14 +182,21 @@ export class Vegetation implements TileLayer {
         const at = close ? near++ : far++;
         const m = lod.matrices.array;
         for (let k = 0; k < 16; k++) m[at * 16 + k] = matrices[i + k]!;
-        const t = data[o + 5]!;
+        const palette = Math.floor(data[o + 5]!);
+        const t = data[o + 5]! - palette;
         const c = lod.tints.array;
         if (tint) {
-          const [a, b] = tint;
+          const [a, b] = tint[palette] ?? tint[0]!;
           c[at * 3] = a.r + (b.r - a.r) * t;
           c[at * 3 + 1] = a.g + (b.g - a.g) * t;
           c[at * 3 + 2] = a.b + (b.b - a.b) * t;
-        } else c[at * 3] = c[at * 3 + 1] = c[at * 3 + 2] = 0.8 + t * 0.4;
+        } else {
+          const tone = ROCK_TONE[palette]!;
+          const shade = 0.8 + t * 0.4;
+          c[at * 3] = tone.r * shade;
+          c[at * 3 + 1] = tone.g * shade;
+          c[at * 3 + 2] = tone.b * shade;
+        }
       }
     }
     this.instances += near + far;
@@ -251,6 +272,8 @@ function leafMaterial(map: Texture): MeshLambertMaterial {
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WIND_GLSL}
         transformed += normal * sin( uTime * 3.1 + position.x * 2.3 + position.z * 1.9 ) * 0.035;`);
     s.fragmentShader = s.fragmentShader
+      // Foliage dissolves right in front of the lens so it never hides the hero.
+      .replace('#include <map_fragment>', '#include <map_fragment>\nif ( length( vViewPosition ) < 2.2 + 3.2 * fract( 52.98 * fract( dot( gl_FragCoord.xy, vec2( 0.0671, 0.00584 ) ) ) ) ) discard;')
       // Crown normals already describe the volume; flipping them per face would bring back card noise.
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
       .replace('#include <opaque_fragment>', /* glsl */ `

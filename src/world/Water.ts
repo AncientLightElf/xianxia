@@ -65,7 +65,10 @@ export class Water {
         #endif
         void main() {
           float depth = ${WATER_LEVEL.toFixed(1)} - texture2D( uHeight, terrainUv( vWorld.xz ) ).r;
-          if ( depth < -0.12 ) discard;
+          // Swash: the waterline breathes in and out and hides the straight edges of the terrain mesh.
+          float lap = texture2D( uNoise, vWorld.xz * 0.045 ).g;
+          depth -= 0.10 + 0.07 * sin( uTime * 0.7 + lap * 9.0 ) * smoothstep( 0.8, 0.1, depth );
+          if ( depth < 0.0 ) discard;
           vec2 vFlow = ( texture2D( uFlow, flowUv( vWorld.xz ) ).rg * 2.0 - 1.0 ) * ${FLOW_SCALE.toFixed(1)};
 
           vec3 toEye = cameraPosition - vWorld;
@@ -100,10 +103,10 @@ export class Water {
           c += GLOW * ( pow( glint, 420.0 ) * 5.0 + pow( glint, 48.0 ) * 0.32 );
 
           float n = texture2D( uNoise, vWorld.xz * 0.16 - vFlow * uTime * 0.09 ).b;
-          float foam = smoothstep( 0.42, 0.0, d + ( n - 0.5 ) * 0.55 ) * 0.5 + smoothstep( 0.66, 1.0, n + slope.x * 0.35 ) * smoothstep( 0.5, 1.4, speed ) * 0.3;
+          float foam = smoothstep( 0.26, 0.04, d + ( n - 0.5 ) * 0.4 ) * 0.55 + smoothstep( 0.66, 1.0, n + slope.x * 0.35 ) * smoothstep( 0.5, 1.4, speed ) * 0.3;
           c = mix( c, vec3( 0.80, 0.84, 0.86 ), foam );
 
-          float alpha = clamp( smoothstep( -0.05, 0.75, depth ) * 0.72 + fresnel * 0.5 + foam * 0.4, 0.0, 1.0 ) * smoothstep( -0.12, 0.06, depth );
+          float alpha = clamp( smoothstep( -0.05, 0.75, depth ) * 0.72 + fresnel * 0.5 + foam * 0.4, 0.0, 1.0 ) * smoothstep( 0.0, 0.14, depth );
           gl_FragColor = vec4( c, alpha );
           #include <fog_fragment>
           #include <tonemapping_fragment>

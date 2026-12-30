@@ -22,6 +22,10 @@ export class AssetManager {
 
   constructor(private readonly base: string) {}
 
+  url(name: string): string {
+    return `${this.base}assets/${name}?v=${__ASSET_VERSION__}`;
+  }
+
   /** Completed fraction of the given assets, weighted by size. */
   progress(names: readonly AssetName[]): number {
     let done = 0;
@@ -89,7 +93,7 @@ export class AssetManager {
 
   private async download(name: AssetName, attempt = 0): Promise<ArrayBuffer> {
     try {
-      const response = await fetch(`${this.base}assets/${name}`);
+      const response = await fetch(this.url(name));
       if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
       if (!response.body) return await response.arrayBuffer();
       const reader = response.body.getReader();

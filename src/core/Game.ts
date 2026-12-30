@@ -12,6 +12,7 @@ import { LocalPlayer } from '../player/LocalPlayer';
 import { PlayerView } from '../player/PlayerView';
 import { CollisionWorld } from '../shared/collision';
 import { tileKey, tileOf } from '../shared/config';
+import { landAt } from '../shared/islands';
 import { LANDMARKS } from '../shared/layout';
 import { damp } from '../shared/math';
 import { Button, createCharacter } from '../shared/motor';
@@ -80,6 +81,7 @@ export class Game {
   private readonly fog: FogExp2;
   private name = 'Wang Lin';
   private readonly bootTime: TimeOfDay;
+  private region: TextKey | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly settings: Settings) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
@@ -105,8 +107,9 @@ export class Game {
     this.input = new InputManager(canvas);
     this.input.sensitivity = settings.sensitivity;
     new TouchControls(this.input);
-    this.perf = new PerfMonitor(document.querySelector<HTMLElement>('#perf')!, this.renderer);
+    this.perf = new PerfMonitor(document.querySelector<HTMLElement>('#perf')!, document.querySelector<HTMLElement>('#fps')!, this.renderer);
     this.hud = new Hud(settings, this.input, {
+      mapOpened: () => this.world?.map.open(this.world.player.view),
       settingsChanged: (s) => this.onSettings(s),
       togglePerf: (show) => this.perf.toggle(show),
       respawn: () => this.world && Object.assign(this.world.player.state, createCharacter()),
@@ -149,13 +152,12 @@ export class Game {
     const player = new LocalPlayer(collision, saved?.state);
     const camera = new FollowCamera(player.state.yaw);
     camera.camera.layers.enable(NO_REFLECT_LAYER);
-    const map = new MapView(collision.tiles, `${import.meta.env.BASE_URL}assets/world-map.webp`);
+    const map = new MapView(collision.tiles, this.assets.url('world-map.webp'));
     const exploration = new Exploration(saved?.discovered ?? []);
     map.setDiscovered(exploration.found);
 
     this.scene.add(terrain.group, water.mesh, grass.mesh, vegetation.group, architecture.group, scenery.group, view.root, sky.mesh);
     this.world = { collision, streamer, terrain, water, grass, vegetation, architecture, scenery, player, view, camera, map, exploration };
-    this.paintPortrait(view.root);
     this.applyQuality();
     this.resize();
 
@@ -233,9 +235,10 @@ export class Game {
     if (elapsed < 1000 / this.settings.fpsCap - 2.5) return;
     this.lastFrame = now;
     const t0 = performance.now();
+    // Quality changes reallocate the canvas, so they must land before the frame is drawn.
+    this.quality.sample(elapsed);
     this.step(Math.min(elapsed / 1000, 0.1), false);
     this.render();
-    this.quality.sample(elapsed);
     const w = this.world!;
     this.perf.frame(elapsed, performance.now() - t0, () => ({
       tier: this.quality.tier,
@@ -280,12 +283,15 @@ export class Game {
       const { exploration: e } = w;
       const reached = e.update(s.x, s.z);
       if (reached) {
-        this.hud.announce(reached as TextKey);
+        this.hud.announce(reached as TextKey, true);
         w.map.setDiscovered(e.found);
       }
+      const region = regionAt(s.x, s.z);
+      if (region !== this.region && !reached) this.hud.announce(region, false);
+      this.region = region;
       this.hud.setQuest(e.found.size, LANDMARKS.length, e.nearest ? e.distance : null);
     }
-    this.hud.update(s, (w.exploration.current ?? (Math.hypot(s.x, s.z) < 560 ? 'valley' : 'wilds')) as TextKey);
+    this.hud.update(s, (w.exploration.current as TextKey | null) ?? this.region ?? 'sea');
     w.map.update(s, w.exploration.nearest, this.hud.mapOpen);
 
     this.sinceSave += dt;
@@ -366,6 +372,7 @@ export class Game {
     this.renderer.setSize(width, height, false);
     haloPixels.value = this.renderer.domElement.height / 2;
     this.world?.camera.resize(width, height);
+    if (this.lastFrame > 0) this.render();
   }
 
   private onSettings(s: Settings): void {
@@ -390,33 +397,12 @@ export class Game {
     const record: CharacterRecord = { version: SAVE_VERSION, name: this.name, state: { x, y, z, yaw, health, stamina }, discovered: [...w.exploration.found], savedAt: Date.now() };
     void this.store.save(record);
   }
+}
 
-  /** Renders the hero's face once into the status plate. */
-  private paintPortrait(hero: Object3D): void {
-    const target = document.querySelector<HTMLCanvasElement>('#portrait')!;
-    const camera = new OrthographicCamera(-0.21, 0.21, 0.21, -0.21, 0.1, 10);
-    const { x, y, z } = hero.position;
-    const yaw = hero.rotation.y;
-    hero.position.set(0, 0, 0);
-    hero.rotation.y = 0;
-    hero.updateMatrixWorld(true);
-    camera.position.set(0.5, 1.84, 3);
-    camera.lookAt(0, 1.8, 0);
-    const stage = new Scene();
-    const key = new DirectionalLight(0xfff0dc, 3);
-    key.position.set(1, 1.2, 2);
-    stage.add(new HemisphereLight(0xffffff, 0x9aa4a4, 2), key);
-    const home = hero.parent;
-    stage.add(hero);
-    this.renderer.setPixelRatio(1);
-    this.renderer.setSize(target.width, target.height, false);
-    this.renderer.setClearColor(0x6b8a94, 1);
-    this.renderer.render(stage, camera);
-    target.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0);
-    home?.add(hero);
-    hero.position.set(x, y, z);
-    hero.rotation.y = yaw;
-  }
+function regionAt(x: number, z: number): TextKey {
+  if (Math.hypot(x, z) < 560) return 'valley';
+  const { inland, island } = landAt(x, z);
+  return inland < -60 ? 'sea' : (island.id as TextKey);
 }
 
 function createBlobShadow(): Mesh {

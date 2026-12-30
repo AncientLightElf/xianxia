@@ -11,7 +11,7 @@ export class PerfMonitor {
   private since = 0;
   fps = 0;
 
-  constructor(private readonly element: HTMLElement, private readonly renderer: WebGLRenderer) {
+  constructor(private readonly element: HTMLElement, private readonly counter: HTMLElement, private readonly renderer: WebGLRenderer) {
     // Several passes make up one frame, so counters are reset manually.
     renderer.info.autoReset = false;
   }
@@ -36,6 +36,7 @@ export class PerfMonitor {
     const mean = sorted.reduce((a, b) => a + b, 0) / this.filled;
     const worst = sorted[Math.floor(this.filled * 0.99)] ?? mean;
     this.fps = 1000 / mean;
+    this.counter.textContent = `FPS ${this.fps.toFixed(0)}`;
     if (!this.visible) return;
     const { render, memory, programs } = this.renderer.info;
     const heap = (performance as { memory?: { usedJSHeapSize: number } }).memory;

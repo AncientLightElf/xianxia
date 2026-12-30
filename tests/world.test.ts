@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld, generateWorldTile } from '../src/shared/collision';
 import { TICK_DT, TILE_CELLS, TILE_ROW } from '../src/shared/config';
+import { ISLANDS, landAt } from '../src/shared/islands';
 import { LANDMARKS, PATHS, ROADS, SPAWN, STRUCTURES, samplePolyline } from '../src/shared/layout';
 import { Button, createCharacter, stepCharacter, type CharacterState } from '../src/shared/motor';
 import { SPECIES } from '../src/shared/scatter';
@@ -52,6 +53,22 @@ describe('terrain tiles', () => {
     const [fine, coarse] = [time(1), time(2)];
     console.log(`tile: ${fine.toFixed(1)} ms near, ${coarse.toFixed(1)} ms far`);
     expect(fine).toBeLessThan(80);
+  });
+});
+
+describe('archipelago', () => {
+  it('is surrounded by open sea', () => {
+    for (let v = -40; v < 40; v += 4) for (const [x, z] of [[v, -40], [v, 39], [-40, v], [39, v]] as const) expect(Math.max(...generateWorldTile(x, z, 2).heights)).toBeLessThan(0);
+  });
+
+  it('gives every named island dry land under its label and a biome of its own', () => {
+    const named = ISLANDS.filter((i) => i.label);
+    expect(new Set(named.map((i) => i.biome)).size).toBe(named.length);
+    for (const { id, label } of named) {
+      const { inland, island } = landAt(...label!);
+      expect(island.id).toBe(id);
+      expect(inland, id).toBeGreaterThan(100);
+    }
   });
 });
 

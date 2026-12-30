@@ -18,11 +18,11 @@ export class Grass {
   constructor(textures: GroundMaps, noise: Texture) {
     const material = new MeshLambertMaterial({ side: DoubleSide });
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, this.uniforms, sharedUniforms, { uHeight: { value: textures.height }, uSurface: { value: textures.surface }, uNoise: { value: noise } });
+      Object.assign(s.uniforms, this.uniforms, sharedUniforms, { uHeight: { value: textures.height }, uFlow: { value: textures.flow }, uSurface: { value: textures.surface }, uNoise: { value: noise } });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', /* glsl */ `#include <common>
           attribute vec4 seed;
-          uniform sampler2D uHeight, uSurface, uNoise;
+          uniform sampler2D uHeight, uSurface, uNoise, uFlow;
           uniform vec2 uCentre;
           uniform float uExtent, uTime;
           uniform vec3 uPlayer;
@@ -55,6 +55,10 @@ export class Grass {
           vec3 root = mix( vec3( 0.045, 0.085, 0.018 ), vec3( 0.095, 0.150, 0.032 ), macro.g );
           vec3 top = mix( vec3( 0.20, 0.34, 0.07 ), vec3( 0.32, 0.40, 0.10 ), smoothstep( 0.45, 0.95, macro.r ) * 0.7 + seed.w * 0.2 );
           vBlade = mix( root, top, position.y );
+          vec2 biome = biomeOf( texture2D( uFlow, flowUv( at ) ) );
+          vBlade = mix( vBlade, vBlade.g * vec3( 1.75, 0.95, 0.22 ), max( - biome.y, 0.0 ) * ( 0.45 + 0.55 * macro.g ) );
+          vBlade = mix( vBlade, vBlade.g * vec3( 1.5, 1.25, 0.6 ), max( biome.y, - biome.x ) * step( 0.02, max( biome.y, - biome.x ) ) );
+          vBlade = mix( vBlade, vec3( 0.62, 0.70, 0.76 ), max( biome.x, 0.0 ) * ( 0.35 + 0.6 * position.y ) );
           float bloom = step( 0.965, fract( seed.w * 91.7 ) ) * step( 0.8, position.y ) * smoothstep( 0.3, 0.6, macro.b );
           vBlade = mix( vBlade, mix( vec3( 0.95, 0.72, 0.80 ), vec3( 0.75, 0.65, 0.95 ), seed.x ), bloom );`);
       s.fragmentShader = s.fragmentShader

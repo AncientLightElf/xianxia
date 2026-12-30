@@ -1,4 +1,5 @@
 import { TILE_SIZE } from '../shared/config';
+import { landAt, type Biome } from '../shared/islands';
 import { RIVERS, samplePolyline } from '../shared/layout';
 import { clamp } from '../shared/math';
 
@@ -17,7 +18,13 @@ const segments = RIVERS.map((r, k) => {
   });
 }).flat();
 
-/** RGBA8 water flow for one tile; still water drifts slowly. */
+/** Ground palette axes: snow(+)/ash(-) and desert(+)/autumn(-), so neighbouring values blend sensibly. */
+const PALETTE: Record<Biome, readonly [number, number]> = {
+  meadow: [0, 0], blossom: [0, 0], tropic: [0, 0], snow: [1, 0], ash: [-1, 0], desert: [0, 1], autumn: [0, -1],
+};
+const signed = (v: number): number => Math.round((v * 0.5 + 0.5) * 254);
+
+/** RG: water flow for one tile, still water drifts slowly. BA: ground palette. */
 export function riverFlow(tx: number, tz: number): Uint8Array {
   const out = new Uint8Array(FLOW_CELLS * FLOW_CELLS * 4);
   const cell = TILE_SIZE / FLOW_CELLS;
@@ -37,6 +44,9 @@ export function riverFlow(tx: number, tz: number): Uint8Array {
       }
       out[o] = encode(fx);
       out[o + 1] = encode(fz);
+      const [frost, dry] = PALETTE[landAt(x0 + i * cell, z0 + j * cell).island.biome];
+      out[o + 2] = signed(frost);
+      out[o + 3] = signed(dry);
     }
   return out;
 }

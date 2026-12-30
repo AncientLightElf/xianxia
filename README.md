@@ -1,6 +1,6 @@
 # Immortal Realms — Phase 1: World Foundation
 
-Dunia kultivasi third-person yang ringan di browser: Three.js, TypeScript, Vite. Satu map 10×10 km di-stream per tile, mobile-first.
+Dunia kultivasi third-person yang ringan di browser: Three.js, TypeScript, Vite. Satu map 10×10 km berupa kepulauan dengan tujuh bioma, di-stream per tile, mobile-first.
 
 ## Menjalankan
 
@@ -53,7 +53,7 @@ npm run preview
 ## Struktur
 
 ```
-src/shared/      Logika murni tanpa DOM/Three: terrain, vegetasi, kolisi, motor karakter. Dipakai ulang server.
+src/shared/      Logika murni tanpa DOM/Three: pulau dan bioma, terrain, vegetasi, kolisi, motor karakter. Dipakai ulang server.
 src/world/       Render dunia: streamer tile, terrain LOD, air, rumput, vegetasi, bangunan, langit
 src/player/      Hero, kuda, animasi, kamera
 src/core/        Game loop, kualitas adaptif, monitor performa

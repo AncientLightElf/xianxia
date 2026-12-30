@@ -11,6 +11,7 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => {
 };
 
 export interface HudHandlers {
+  mapOpened(): void;
   settingsChanged(settings: Settings): void;
   togglePerf(show: boolean): void;
   respawn(): void;
@@ -19,9 +20,9 @@ export interface HudHandlers {
 export class Hud {
   private readonly root = $('#hud');
   private readonly health = $('#bar-health');
-  private readonly stamina = $('#bar-stamina');
-  private readonly healthText = $('#text-health');
-  private readonly staminaText = $('#text-stamina');
+  private readonly healthRing = $('#ring-health');
+  private readonly staminaRing = $('#ring-stamina');
+  private readonly coords = $('#coords');
   private readonly region = $('#region');
   private readonly quest = $('#quest-text');
   private readonly questCount = $('#quest-count');
@@ -39,11 +40,11 @@ export class Hud {
 
     this.tap('#slot-mount', Button.Mount);
     this.tap('#slot-meditate', Button.Meditate);
-    for (const s of ['#slot-map', '#minimap']) $(s).addEventListener('click', () => this.toggleMap());
+    for (const s of ['#slot-map', '#btn-map', '#minimap']) $(s).addEventListener('click', () => this.toggleMap());
     $('#btn-settings').addEventListener('click', () => this.toggleSettings());
     $('#btn-fullscreen').addEventListener('click', () => void toggleFullscreen());
     for (const el of document.querySelectorAll('[data-close]')) el.addEventListener('click', () => this.closePanels());
-    for (const p of [this.mapPanel, this.settingsPanel]) p.addEventListener('pointerdown', (e) => e.target === p && this.closePanels());
+    this.settingsPanel.addEventListener('pointerdown', (e) => e.target === this.settingsPanel && this.closePanels());
 
     input.onAction = (action) => {
       if (action === 'map') this.toggleMap();
@@ -71,14 +72,17 @@ export class Hud {
   update(s: CharacterState, region: TextKey): void {
     // Touch the DOM only when something visible changed.
     const [hp, sp] = [Math.round(s.health), Math.round(s.stamina)];
-    const key = `${hp}|${sp}|${s.stance}|${s.exhausted}|${s.swimming}|${region}|${this.settings.language}`;
+    const at = `${Math.round(s.x)}, ${Math.round(s.z)}`;
+    const key = `${at}|${hp}|${sp}|${s.stance}|${s.exhausted}|${s.swimming}|${region}|${this.settings.language}`;
     if (key === this.last) return;
     this.last = key;
     this.health.style.transform = `scaleX(${hp / MAX_HEALTH})`;
-    this.stamina.style.transform = `scaleX(${sp / MAX_STAMINA})`;
-    this.stamina.classList.toggle('spent', s.exhausted);
-    this.healthText.textContent = `${hp}/${MAX_HEALTH}`;
-    this.staminaText.textContent = `${sp}/${MAX_STAMINA}`;
+    for (const [ring, value, max] of [[this.healthRing, hp, MAX_HEALTH], [this.staminaRing, sp, MAX_STAMINA]] as const) {
+      ring.style.setProperty('--value', String(value / max));
+      ring.setAttribute('aria-valuenow', String(value));
+    }
+    this.staminaRing.classList.toggle('spent', s.exhausted);
+    this.coords.textContent = at;
     this.region.textContent = t(region);
     this.mount.classList.toggle('on', s.stance === 'mounted');
     this.mount.querySelector('b')!.textContent = t(s.stance === 'mounted' ? 'dismount' : 'mount');
@@ -91,8 +95,9 @@ export class Hud {
     this.quest.textContent = distance === null ? t('exploreDone') : `${t('unknown')} · ${distance} m`;
   }
 
-  announce(place: TextKey): void {
-    this.toast.replaceChildren(Object.assign(document.createElement('small'), { textContent: t('discovered') }), t(place));
+  /** Shows a place name as a title; `discovered` marks the first visit to a landmark. */
+  announce(place: TextKey, discovered: boolean): void {
+    this.toast.replaceChildren(...(discovered ? [Object.assign(document.createElement('small'), { textContent: t('discovered') })] : []), t(place));
     this.toast.classList.add('show');
     clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.toast.classList.remove('show'), 3600);
@@ -109,7 +114,9 @@ export class Hud {
   private toggleMap(): void {
     this.settingsPanel.hidden = true;
     this.mapPanel.hidden = !this.mapPanel.hidden;
-    if (!this.mapPanel.hidden) document.exitPointerLock?.();
+    if (this.mapPanel.hidden) return;
+    document.exitPointerLock?.();
+    this.handlers.mapOpened();
   }
 
   private toggleSettings(): void {

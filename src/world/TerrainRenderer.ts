@@ -1,6 +1,8 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, Sphere, Vector3, type Texture } from 'three';
 import { GRID_STEP, HALF_WORLD, TILE_CELLS, tileKey, TILE_ROW, TILE_SIZE } from '../shared/config';
+import { VOLCANO } from '../shared/islands';
 import type { TerrainTile } from '../shared/terrain';
+import { sharedUniforms } from './atmosphere';
 import { TERRAIN_UV_GLSL, type GroundMaps } from './GroundMaps';
 import type { TileLayer } from './TileStreamer';
 
@@ -189,7 +191,7 @@ function createTerrainMaterial(textures: GroundMaps, detail: Texture, noise: Tex
   const material = new MeshLambertMaterial();
   material.defines = { TRIPLANAR: '' };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uSurface: { value: textures.surface }, uDetail: { value: detail }, uNoise: { value: noise } });
+    Object.assign(shader.uniforms, { uSurface: { value: textures.surface }, uFlow: { value: textures.flow }, uDetail: { value: detail }, uNoise: { value: noise }, uTime: sharedUniforms.uTime });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorld;')
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
@@ -197,8 +199,10 @@ function createTerrainMaterial(textures: GroundMaps, detail: Texture, noise: Tex
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
         uniform sampler2D uSurface;
+        uniform sampler2D uFlow;
         uniform sampler2D uDetail;
         uniform sampler2D uNoise;
+        uniform float uTime;
         varying vec3 vWorld;
         ${TERRAIN_UV_GLSL}`)
       .replace('#include <map_fragment>', /* glsl */ `
@@ -210,6 +214,9 @@ function createTerrainMaterial(textures: GroundMaps, detail: Texture, noise: Tex
         vec3 micro = texture2D( uDetail, vWorld.zx * 1.13 + 0.37 ).rgb;
         near = clamp( near + ( micro - 0.45 ) * 0.6, 0.0, 1.0 );
         vec3 macro = texture2D( uNoise, vWorld.xz * 0.011 ).rgb;
+
+        vec2 biome = biomeOf( texture2D( uFlow, flowUv( vWorld.xz ) ) );
+        float snow = max( biome.x, 0.0 ), ash = max( - biome.x, 0.0 ), dry = max( biome.y, 0.0 ), fall = max( - biome.y, 0.0 );
 
         float rockTone;
         #ifdef TRIPLANAR
@@ -223,30 +230,50 @@ function createTerrainMaterial(textures: GroundMaps, detail: Texture, noise: Tex
 
         vec3 grass = mix( vec3( 0.040, 0.078, 0.016 ), vec3( 0.190, 0.290, 0.058 ), near.r * 0.75 + macro.g * 0.35 );
         grass = mix( grass, vec3( 0.27, 0.28, 0.080 ) * ( 0.5 + near.r ), smoothstep( 0.55, 0.95, macro.r ) * 0.45 );
+        grass = mix( grass, grass.g * vec3( 1.65, 0.95, 0.26 ), fall * ( 0.4 + 0.6 * macro.g ) );
         vec3 soil = mix( vec3( 0.085, 0.052, 0.032 ), vec3( 0.47, 0.36, 0.23 ), near.g );
         vec2 face = vec2( abs( wn.x ) > abs( wn.z ) ? vWorld.z : vWorld.x, vWorld.y );
         float seam = texture2D( uNoise, face * vec2( 0.021, 0.0045 ) ).g * 0.6 + texture2D( uNoise, face * vec2( 0.006, 0.033 ) + 0.4 ).r * 0.6;
         float stain = texture2D( uNoise, face * 0.0085 + 0.2 ).b;
         vec3 rock = mix( vec3( 0.060, 0.043, 0.030 ), mix( vec3( 0.50, 0.365, 0.225 ), vec3( 0.46, 0.42, 0.36 ), smoothstep( 0.35, 0.7, stain ) ), clamp( rockTone * ( 0.25 + 1.15 * seam ), 0.0, 1.0 ) );
-        rock = mix( rock, grass * 0.9, smoothstep( 0.22, 0.55, wn.y + ( macro.b - 0.5 ) * 0.5 ) * smoothstep( 0.25, 0.6, macro.g + near.r * 0.3 ) * 0.85 );
+        rock *= mix( vec3( 1.0 ), vec3( 1.30, 0.72, 0.46 ), dry ) * mix( vec3( 1.0 ), vec3( 0.30, 0.27, 0.29 ), ash );
+        rock = mix( rock, vec3( dot( rock, vec3( 0.36 ) ) ) * vec3( 0.92, 0.98, 1.08 ), snow * 0.8 );
+        rock = mix( rock, grass * 0.9, ( 1.0 - max( max( snow, ash ), dry ) ) * smoothstep( 0.22, 0.55, wn.y + ( macro.b - 0.5 ) * 0.5 ) * smoothstep( 0.25, 0.6, macro.g + near.r * 0.3 ) * 0.85 );
 
         float rocky = smoothstep( 0.82, 0.68, wn.y + ( near.b - 0.4 ) * 0.14 );
         vec3 ground = mix( grass, soil, smoothstep( 0.25, 0.75, surf.b + ( near.g - 0.5 ) * 0.5 ) );
-        float shore = smoothstep( 1.25, 0.45, vWorld.y + ( near.g - 0.5 ) * 0.5 );
-        ground = mix( ground, soil * vec3( 0.95, 0.9, 0.8 ), shore );
+        vec3 sand = mix( vec3( 0.36, 0.27, 0.16 ), vec3( 0.72, 0.58, 0.38 ), near.g * 0.55 + macro.g * 0.4 );
+        // Wind ripples, fading before they could alias.
+        float ripple = sin( dot( vWorld.xz, vec2( 5.2, 2.6 ) ) + macro.r * 26.0 ) * ( 1.0 - smoothstep( 12.0, 45.0, length( vWorld - cameraPosition ) ) );
+        ground = mix( ground, sand * vec3( 1.06, 0.95, 0.80 ) * ( 1.0 + 0.07 * ripple ), dry * ( 1.0 - 0.75 * surf.b ) );
+        ground = mix( ground, mix( vec3( 0.030, 0.026, 0.027 ), vec3( 0.150, 0.128, 0.120 ), near.g * 0.8 + macro.b * 0.3 ), ash * 0.9 );
+        ground = mix( ground, sand * mix( vec3( 1.0 ), vec3( 0.26, 0.24, 0.25 ), ash ), smoothstep( 2.1, 0.9, vWorld.y + ( near.g - 0.5 ) * 0.7 ) );
         ground = mix( ground, rock, rocky );
+        float drift = snow * smoothstep( 0.52, 0.74, wn.y + ( macro.b - 0.5 ) * 0.22 + ( near.b - 0.5 ) * 0.12 ) * smoothstep( 0.35, 1.3, vWorld.y );
+        ground = mix( ground, vec3( 0.80, 0.86, 0.93 ) * ( 0.86 + 0.16 * near.g ), drift * ( 1.0 - 0.45 * surf.b ) );
         ground *= 1.0 - 0.45 * smoothstep( 0.35, -0.1, vWorld.y );
         diffuseColor.rgb = ground;
         #ifdef TRIPLANAR
           // Relief from the tone itself: screen-space slopes bend the normal without a normal map.
-          float bump = mix( near.r * 0.035 + near.g * surf.b * 0.03, rockTone * 0.32, rocky );
+          float soft = near.r * 0.035 * ( 1.0 - 0.7 * max( drift, dry ) ) + near.g * surf.b * 0.03 + ripple * 0.006 * dry;
+          // A blurred mip carries the shape; texel-sized relief would shimmer pixel by pixel.
+          float relief = texture2D( uDetail, vWorld.zy * vec2( 0.055, 0.05 ), 2.5 ).b * side.x + texture2D( uDetail, vWorld.xy * vec2( 0.055, 0.05 ), 2.5 ).b * side.y;
+          vec2 slope = mix( vec2( dFdx( soft ), dFdy( soft ) ), vec2( dFdx( relief ), dFdy( relief ) ) * 0.32, rocky );
           vec3 px = dFdx( vWorld ), py = dFdy( vWorld );
           vec3 r1 = cross( py, wn ), r2 = cross( wn, px );
           float det = dot( px, r1 );
-          vec3 grad = sign( det ) * ( dFdx( bump ) * r1 + dFdy( bump ) * r2 );
-          float fade = 1.0 - smoothstep( 30.0, 90.0, length( vWorld - cameraPosition ) );
+          vec3 grad = sign( det ) * ( slope.x * r1 + slope.y * r2 );
+          // Relief finer than a pixel only turns into speckle, so it fades with the pixel footprint.
+          float fade = 1.0 - smoothstep( 0.025, 0.11, max( length( px ), length( py ) ) );
           wn = normalize( mix( wn, normalize( abs( det ) * wn - grad ), fade * 0.8 ) );
         #endif`)
+      .replace('#include <emissivemap_fragment>', /* glsl */ `
+        // The crater holds a lava lake: dark crust drifting over glowing seams.
+        float crater = 1.0 - smoothstep( ${(VOLCANO.lake * 0.72).toFixed(1)}, ${(VOLCANO.lake * 1.05).toFixed(1)}, length( vWorld.xz - vec2( ${VOLCANO.x.toFixed(1)}, ${VOLCANO.z.toFixed(1)} ) ) + ( macro.g - 0.5 ) * 30.0 );
+        if ( crater > 0.0 ) {
+          float seams = 1.0 - abs( texture2D( uNoise, vWorld.xz * 0.021 + uTime * 0.0012 ).g + texture2D( uNoise, vWorld.xz * 0.055 - uTime * 0.0016 ).r - 1.0 ) * 3.4;
+          totalEmissiveRadiance += crater * ( vec3( 0.55, 0.05, 0.004 ) + vec3( 5.0, 1.35, 0.14 ) * pow( clamp( seams, 0.0, 1.0 ), 2.0 ) );
+        }`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( wn, 0.0 ) ).xyz );\nvec3 nonPerturbedNormal = normal;');
   };
   return material;

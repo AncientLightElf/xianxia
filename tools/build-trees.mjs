@@ -122,6 +122,8 @@ function primitive(g, material) {
     .setAttribute('TEXCOORD_0', accessor('VEC2', g.uv));
 }
 
+const typed = (g) => ({ position: Float32Array.from(g.position), normal: Float32Array.from(g.normal), uv: Float32Array.from(g.uv), index: Uint16Array.from(g.index) });
+
 function addTree(name, parts) {
   const mesh = doc.createMesh(name);
   parts.forEach((p) => mesh.addPrimitive(p));
@@ -217,11 +219,84 @@ for (const [name, spec] of Object.entries(SPECIES)) {
       leaf.index.push(k, k + 1, k + 2, k, k + 2, k + 3);
     }
   }
-  const typed = (g) => ({ position: Float32Array.from(g.position), normal: Float32Array.from(g.normal), uv: Float32Array.from(g.uv), index: Uint16Array.from(g.index) });
   const nodes = Array.from({ length: 6 }, (_, i) => `<rect y="${i * 43}" width="128" height="4" fill="#cfd8a0"/><rect y="${i * 43 + 4}" width="128" height="4" fill="#4d6428"/>`).join('');
   const stemImage = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="256"><defs><linearGradient id="g"><stop offset="0" stop-color="#6d8b3a"/><stop offset=".5" stop-color="#86a34a"/><stop offset="1" stop-color="#6d8b3a"/></linearGradient></defs><rect width="128" height="256" fill="url(#g)"/>${nodes}</svg>`)).webp({ quality: 80 }).toBuffer();
   const stemMat = doc.createMaterial('bark_bamboo').setMetallicFactor(0).setBaseColorTexture(doc.createTexture('bark_bamboo').setImage(stemImage).setMimeType('image/webp'));
   addTree('bamboo', [primitive(typed(stem), stemMat), primitive(typed(leaf), leafMaterial('bamboo', await leafTexture(Buffer.from(bambooSvg()))))]);
+}
+
+function palmSvg() {
+  const r = rng(31);
+  let s = '<path d="M128 508 L128 12" stroke="#9aa65a" stroke-width="7"/>';
+  for (let i = 0; i < 30; i++) {
+    const t = i / 30;
+    const y = 470 - t * 440;
+    const len = 118 * Math.sin(Math.min(1, 0.22 + t * 1.5) * Math.PI * 0.5) * (1 - t * 0.42);
+    for (const side of [-1, 1]) {
+      const c = ['#5f8f35', '#78a842', '#8fbb52', '#4d7a2c'][Math.floor(r() * 4)];
+      const [x1, y1] = [128 + side * len, y - 46 - r() * 16];
+      s += `<path d="M128 ${y} Q${128 + side * len * 0.5} ${y - 34} ${x1} ${y1} Q${128 + side * len * 0.45} ${y - 22} 128 ${y + 5}Z" fill="${c}"/>`;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="512">${s}</svg>`;
+}
+
+{
+  const r = rng(812);
+  const trunk = { position: [], normal: [], uv: [], index: [] };
+  const crown = { position: [], normal: [], uv: [], index: [] };
+  const HEIGHT = 7.6;
+  const at = (t) => [1.5 * t ** 1.8, HEIGHT * t, 0.25 * Math.sin(t * 3)];
+  const [SEG, SIDES] = [8, 7];
+  for (let i = 0; i <= SEG; i++) {
+    const p = at(i / SEG);
+    const rad = 0.13 + 0.12 * (1 - i / SEG) ** 2.2;
+    for (let s = 0; s <= SIDES; s++) {
+      const q = (s / SIDES) * Math.PI * 2;
+      trunk.position.push(p[0] + Math.cos(q) * rad, p[1], p[2] + Math.sin(q) * rad);
+      trunk.normal.push(Math.cos(q), 0, Math.sin(q));
+      trunk.uv.push(s / SIDES, (i / SEG) * 5);
+      if (i < SEG && s < SIDES) {
+        const k = i * (SIDES + 1) + s;
+        trunk.index.push(k, k + SIDES + 1, k + 1, k + 1, k + SIDES + 1, k + SIDES + 2);
+      }
+    }
+  }
+  const top = at(1);
+  const FRONDS = 17;
+  const JOINTS = 5;
+  for (let f = 0; f < FRONDS; f++) {
+    const a = f * 2.4 + r() * 0.3;
+    const age = f / FRONDS;
+    const lift = 1.15 - age * 1.25;
+    const len = 3.3 + r() * 0.8;
+    const width = 0.72;
+    const k = crown.position.length / 3;
+    let [out, y] = [0.05, 0];
+    for (let i = 0; i <= JOINTS; i++) {
+      const t = i / JOINTS;
+      const angle = lift - t * (1.35 + age * 0.5);
+      const c = [top[0] + Math.cos(a) * out, top[1] + y, top[2] + Math.sin(a) * out];
+      // Leaflets droop on both sides of the midrib, so each frond is a shallow roof of two strips.
+      for (const side of [-1, 0, 1]) {
+        crown.position.push(c[0] - Math.sin(a) * width * side, c[1] - Math.abs(side) * width * 0.42, c[2] + Math.cos(a) * width * side);
+        const n = [Math.cos(a) * 0.35 - Math.sin(a) * side * 0.4, 0.9, Math.sin(a) * 0.35 + Math.cos(a) * side * 0.4];
+        const m = Math.hypot(...n);
+        crown.normal.push(...n.map((q) => q / m));
+        crown.uv.push(0.5 + side * 0.5, 1 - t);
+      }
+      if (i < JOINTS) for (const s of [0, 1]) {
+        const v = k + i * 3 + s;
+        crown.index.push(v, v + 1, v + 3, v + 3, v + 1, v + 4);
+      }
+      out += (Math.cos(angle) * len) / JOINTS;
+      y += (Math.sin(angle) * len) / JOINTS;
+    }
+  }
+  const rings = Array.from({ length: 8 }, (_, i) => `<rect y="${i * 32}" width="128" height="9" fill="#5b4a38"/><rect y="${i * 32 + 9}" width="128" height="4" fill="#b39d7c"/>`).join('');
+  const image = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="256"><rect width="128" height="256" fill="#8a745a"/>${rings}</svg>`)).webp({ quality: 78 }).toBuffer();
+  const material = doc.createMaterial('bark_palm').setMetallicFactor(0).setBaseColorTexture(doc.createTexture('bark_palm').setImage(image).setMimeType('image/webp'));
+  addTree('palm', [primitive(typed(trunk), material), primitive(typed(crown), leafMaterial('palm', await leafTexture(Buffer.from(palmSvg()))))]);
 }
 
 await doc.transform(dedup(), prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));

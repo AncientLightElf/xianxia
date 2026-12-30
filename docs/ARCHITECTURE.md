@@ -13,6 +13,13 @@ Map berukuran 10.240 m, dibagi tile 128 m. Tidak ada file terrain yang diunduh: 
 
 Map baru berarti `layout.ts` baru plus aset khasnya; aset hanya diunduh lewat `AssetManager` saat diminta. Saat ini ada satu map dan belum ada perpindahan antar map.
 
+## Kepulauan dan bioma
+
+`shared/islands.ts` mendefinisikan setiap pulau sebagai gabungan kapsul (posisi + radius di kedua ujung) dan satu bioma. `landAt(x, z)` menghasilkan jarak ke garis pantai dalam meter, ditambah noise untuk teluk dan tanjung. Dari jarak itu terrain membentuk pantai, dangkalan, lalu laut dalam. Jalan yang melintasi selat otomatis menjadi gosong pasir.
+
+- Menambah pulau: tambahkan satu entri di `ISLANDS`, lalu jalankan `node tools/build-map.mjs` untuk memperbarui gambar peta.
+- Bioma mengatur karst (`PEAK_STYLE`), rumput (`GRASS`), pohon (`COVER`), warna tanah (`world/flow.ts`), dan warna peta (`mapPaint.ts`).
+
 ## Tier kualitas
 
 | | Low | Medium | High | Ultra |

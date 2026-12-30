@@ -8,6 +8,8 @@ export const ICONS = {
   map: icon('<path d="m4 8.500 8-3.500 8 3.500 8-3.500v19l-8 3.500-8-3.500-8 3.500ZM12 5v19M20 8.500v19"/>'),
   settings: icon('<path d="M5 9h13M25 9h2M5 16h3M15 16h12M5 23h11M23 23h4"/><circle cx="21.500" cy="9" r="3"/><circle cx="11.500" cy="16" r="3"/><circle cx="19.500" cy="23" r="3"/>'),
   fullscreen: icon('<path d="M5 12V5h7M20 5h7v7M27 20v7h-7M12 27H5v-7"/>'),
+  heart: icon('<path d="M16 27C7 20.500 4 16 4 11.500 4 7.500 7 5 10.200 5c2.500 0 4.600 1.300 5.800 3.600C17.200 6.300 19.300 5 21.800 5 25 5 28 7.500 28 11.500 28 16 25 20.500 16 27Z" fill="currentColor" stroke="none"/>'),
+  bolt: icon('<path d="M18.500 3 7 18.500h7.500L12.500 29 25 12.500h-8Z" fill="currentColor" stroke="none"/>'),
   close: icon('<path d="m8 8 16 16M24 8 8 24"/>'),
   compass: icon('<circle cx="16" cy="16" r="11"/><path d="m20.500 11.500-2.700 6.300-6.300 2.700 2.700-6.300Z"/>'),
 } as const;

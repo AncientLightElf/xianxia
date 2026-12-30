@@ -12,6 +12,7 @@ const FLOW_SIZE = TILES * FLOW_CELLS;
 /** World XZ to window UV, sampling exactly at texel centres. */
 export const TERRAIN_UV_GLSL = /* glsl */ `
 vec2 terrainUv( vec2 xz ) { return ( xz / ${GRID_STEP.toFixed(1)} + 0.5 ) / ${SIZE.toFixed(1)}; }
+vec2 biomeOf( vec4 flow ) { return flow.ba * 2.00787 - 1.0; }
 vec2 flowUv( vec2 xz ) { return ( xz / ${(TILE_SIZE / FLOW_CELLS).toFixed(1)} + 0.5 ) / ${FLOW_SIZE.toFixed(1)}; }`;
 
 type Texels = Uint16Array<ArrayBuffer> | Uint8Array<ArrayBuffer>;
@@ -33,7 +34,7 @@ const slot = (t: number): number => ((t % TILES) + TILES) % TILES;
 export class GroundMaps implements TileLayer {
   readonly height = texture(new Uint16Array(SIZE * SIZE).fill(DataUtils.toHalfFloat(12)), SIZE, RedFormat, HalfFloatType);
   readonly surface = texture(new Uint8Array(SIZE * SIZE * 4).fill(128), SIZE, RGBAFormat, UnsignedByteType);
-  readonly flow = texture(new Uint8Array(FLOW_SIZE * FLOW_SIZE * 4).fill(128), FLOW_SIZE, RGBAFormat, UnsignedByteType);
+  readonly flow = texture(new Uint8Array(FLOW_SIZE * FLOW_SIZE * 4).fill(127), FLOW_SIZE, RGBAFormat, UnsignedByteType);
   private readonly heightPatch = texture(new Uint16Array(TILE_CELLS * TILE_CELLS), TILE_CELLS, RedFormat, HalfFloatType);
   private readonly surfacePatch = texture(new Uint8Array(TILE_CELLS * TILE_CELLS * 4), TILE_CELLS, RGBAFormat, UnsignedByteType);
   private readonly flowPatch = texture(new Uint8Array(FLOW_CELLS * FLOW_CELLS * 4), FLOW_CELLS, RGBAFormat, UnsignedByteType);
