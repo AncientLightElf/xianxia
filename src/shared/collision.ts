@@ -1,4 +1,5 @@
 import { tileKey, tileOf } from './config';
+import { LANGYA_FIELD, LANGYA_RUNS } from './langyaField';
 import { STRUCTURES, type Structure } from './layout';
 import { generateScatter, SCATTER_STRIDE, SPECIES, TRUNK_RADIUS, type Scatter } from './scatter';
 import { generateTile, tileHeight, type TerrainTile } from './terrain';
@@ -23,11 +24,24 @@ export interface CylinderCollider {
   blocksCamera: boolean;
 }
 
-export type Collider = BoxCollider | CylinderCollider;
+/** Baked grid of walkable heights for a building whose stairs and railings no primitive describes. */
+export interface FieldCollider {
+  kind: 'field';
+  x: number; y: number; z: number;
+  cos: number; sin: number;
+  /** Reach of the rotated grid around x, z. */
+  r: number;
+  bottom: number;
+  heights: Float32Array;
+  blocksCamera: boolean;
+}
+
+export type Collider = BoxCollider | CylinderCollider | FieldCollider;
 export type PlacedStructure = Structure & { y: number };
 
 export const PAVILION_BASE = 0.6;
 export const HALL_BASE = 0.9;
+export const GRAND_HALL_BASE = 2.1;
 export const PAGODA_BASE = 1.2;
 export const BRIDGE_SEGMENTS = 12;
 
@@ -70,6 +84,13 @@ export function structureColliders(s: PlacedStructure): Collider[] {
       break;
     }
     case 'hall':
+      if (s.n === 2) {
+        box(0, 0, 9.9, 6.1, -1.5, GRAND_HALL_BASE);
+        stairs(6.05, GRAND_HALL_BASE, 3.5, 2.6);
+        box(0, -7.35, 1.3, 3.5, -1.5, 0, GRAND_HALL_BASE, -Math.PI / 2);
+        box(0, 0, 9, 4.9, GRAND_HALL_BASE, 11);
+        break;
+      }
       box(0, 0, s.w / 2, s.d / 2, -1.5, HALL_BASE);
       stairs(s.d / 2 - 0.05, HALL_BASE, 2.4, 2);
       box(0, -0.7, s.w / 2 - 1.6, s.d / 2 - 2.3, HALL_BASE, 5 + s.n * 3.4);
@@ -113,11 +134,46 @@ export function structureColliders(s: PlacedStructure): Collider[] {
       cylinder(0, 0, 2.4, 0, 3.4);
       break;
     }
+    case 'langya':
+      out.push({ kind: 'field', x: s.x, y: s.y, z: s.z, cos: c, sin: n, r: 66, bottom: s.y - 1, heights: (langyaHeights ??= unpackField()), blocksCamera: true });
+      break;
+    case 'creature':
+      if (s.w > 0) cylinder(0, 0, s.w / 2, -0.5, s.n * 0.9);
+      break;
     case 'boat':
       box(0, 0, s.w / 2, s.d / 2 - 0.6, -0.4, 0.28, 0.28, 0, false);
       break;
   }
   return out;
+}
+
+const SOLID = 60;
+let langyaHeights: Float32Array | null = null;
+
+function unpackField(): Float32Array {
+  const runs = atob(LANGYA_RUNS);
+  const heights = new Float32Array(LANGYA_FIELD.nx * LANGYA_FIELD.nz);
+  for (let i = 0, at = 0; i < runs.length; i += 2) {
+    const [length, value] = [runs.charCodeAt(i), runs.charCodeAt(i + 1)];
+    heights.fill(value === 0 ? -1 : value === 255 ? SOLID : value / 10, at, at + length);
+    at += length;
+  }
+  return heights;
+}
+
+/** Surface elevation of the field at a world position, or null outside the building. */
+function fieldAt(c: FieldCollider, x: number, z: number): number | null {
+  const [dx, dz] = [x - c.x, z - c.z];
+  const u = (dx * c.cos - dz * c.sin - LANGYA_FIELD.x0) / LANGYA_FIELD.cell;
+  const v = (dx * c.sin + dz * c.cos - LANGYA_FIELD.z0) / LANGYA_FIELD.cell;
+  const [i, j] = [Math.floor(u), Math.floor(v)];
+  if (i < 0 || j < 0 || i >= LANGYA_FIELD.nx - 1 || j >= LANGYA_FIELD.nz - 1) return null;
+  const k = j * LANGYA_FIELD.nx + i;
+  const h = c.heights;
+  const [a, b, d, e] = [h[k]!, h[k + 1]!, h[k + LANGYA_FIELD.nx]!, h[k + LANGYA_FIELD.nx + 1]!];
+  const [fu, fv] = [u - i, v - j];
+  const y = (a * (1 - fu) + b * fu) * (1 - fv) + (d * (1 - fu) + e * fu) * fv;
+  return y < 0 ? null : c.y + y;
 }
 
 export function columnOffsets(width: number): number[] {
@@ -202,7 +258,7 @@ export class CollisionWorld {
   }
 
   private forCells(c: Collider, fn: (key: number) => void): void {
-    const reach = c.kind === 'cylinder' ? c.r : Math.hypot(c.hx, c.hz);
+    const reach = c.kind === 'box' ? Math.hypot(c.hx, c.hz) : c.r;
     for (let cz = cellOf(c.z - reach); cz <= cellOf(c.z + reach); cz++) for (let cx = cellOf(c.x - reach); cx <= cellOf(c.x + reach); cx++) fn(cellKey(cx, cz));
   }
 
@@ -266,7 +322,7 @@ export class CollisionWorld {
         for (const c of this.cells.get(cellKey(cx, cz)) ?? []) {
           if (!c.blocksCamera || seen.has(c)) continue;
           seen.add(c);
-          const t = rayCollider(c, ox, oy, oz, dx, dy, dz, clearance);
+          const t = c.kind === 'field' ? rayField(c, ox, oy, oz, dx, dy, dz, hit, clearance) : rayCollider(c, ox, oy, oz, dx, dy, dz, clearance);
           if (t !== null && t < hit) hit = t;
         }
     const STEP = 0.4;
@@ -278,6 +334,7 @@ export class CollisionWorld {
 }
 
 function topAt(c: Collider, x: number, z: number): number | null {
+  if (c.kind === 'field') return fieldAt(c, x, z);
   const dx = x - c.x;
   const dz = z - c.z;
   if (c.kind === 'cylinder') return dx * dx + dz * dz <= c.r * c.r ? c.top : null;
@@ -289,6 +346,7 @@ function topAt(c: Collider, x: number, z: number): number | null {
 
 function pushOut(c: Collider, p: { x: number; z: number }, feet: number, radius: number, height: number, step: number): boolean {
   if (c.bottom >= feet + height) return false;
+  if (c.kind === 'field') return pushOutField(c, p, feet + step, radius);
   const dx = p.x - c.x;
   const dz = p.z - c.z;
 
@@ -328,7 +386,43 @@ function pushOut(c: Collider, p: { x: number; z: number }, feet: number, radius:
   return true;
 }
 
-function rayCollider(c: Collider, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, pad: number): number | null {
+/** Probes a ring around the capsule and backs away from every side that is too high to step onto. */
+function pushOutField(c: FieldCollider, p: { x: number; z: number }, limit: number, radius: number): boolean {
+  const blocked = (x: number, z: number): boolean => (fieldAt(c, x, z) ?? -Infinity) > limit;
+  if (blocked(p.x, p.z)) {
+    for (let r = 0.25; r < 4; r += 0.25) for (let a = 0; a < 16; a++) {
+      const [x, z] = [p.x + Math.cos((a * Math.PI) / 8) * r, p.z + Math.sin((a * Math.PI) / 8) * r];
+      if (blocked(x, z)) continue;
+      p.x = x;
+      p.z = z;
+      return true;
+    }
+    return false;
+  }
+  const { x, z } = p;
+  for (let a = 0; a < 12; a++) {
+    const [nx, nz] = [Math.cos((a * Math.PI) / 6), Math.sin((a * Math.PI) / 6)];
+    if (!blocked(x + nx * radius, z + nz * radius)) continue;
+    let clear = radius * 0.75;
+    while (clear > 0 && blocked(x + nx * clear, z + nz * clear)) clear -= radius * 0.25;
+    // Every blocked probe moves the capsule along its own normal, so sliding along a wall stays smooth.
+    const gap = radius - Math.max(0, clear) - ((p.x - x) * -nx + (p.z - z) * -nz);
+    if (gap <= 0) continue;
+    p.x -= nx * gap;
+    p.z -= nz * gap;
+  }
+  return p.x !== x || p.z !== z;
+}
+
+function rayField(c: FieldCollider, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, pad: number): number | null {
+  for (let t = 0.3; t < max; t += 0.3) {
+    const y = fieldAt(c, ox + dx * t, oz + dz * t);
+    if (y !== null && oy + dy * t < y + pad) return Math.max(0.01, t - 0.3);
+  }
+  return null;
+}
+
+function rayCollider(c: BoxCollider | CylinderCollider, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, pad: number): number | null {
   let near = 0;
   let far = Infinity;
   const slab = (o: number, d: number, lo: number, hi: number): boolean => {

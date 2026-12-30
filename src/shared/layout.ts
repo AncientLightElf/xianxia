@@ -5,8 +5,15 @@ export type Point = readonly [x: number, z: number, y?: number];
 export interface Pad { x: number; z: number; r: number; h: number; falloff: number }
 export interface Peak { x: number; z: number; r: number; h: number }
 
+export const CREATURES = {
+  frostWolf: { level: 48, flying: false }, cloudLion: { level: 36, flying: false }, valleySpirit: { level: 18, flying: false }, steleTortoise: { level: 30, flying: false },
+  lavaGolem: { level: 62, flying: false }, tombKing: { level: 70, flying: false }, celestialArbiter: { level: 80, flying: false },
+  flameDragon: { level: 88, flying: true }, stormDragon: { level: 92, flying: true }, voidRoc: { level: 75, flying: true },
+} as const;
+export type CreatureId = keyof typeof CREATURES;
+
 export type StructureKind =
-  | 'pavilion' | 'hall' | 'pagoda' | 'gate' | 'bridge' | 'dock' | 'plaza' | 'stoneLantern' | 'golem' | 'boat' | 'isle';
+  | 'pavilion' | 'hall' | 'pagoda' | 'gate' | 'bridge' | 'dock' | 'plaza' | 'stoneLantern' | 'golem' | 'boat' | 'isle' | 'langya' | 'creature';
 
 export interface Structure {
   kind: StructureKind;
@@ -18,8 +25,9 @@ export interface Structure {
   /** Footprint: width along local X, depth along local Z. */
   w: number;
   d: number;
-  /** Kind specific: roof sides for pavilions, tiers for halls/pagodas, rise for bridges, seed for floating isles. */
+  /** Kind specific: roof sides for pavilions, tiers for halls/pagodas, rise for bridges, seed for floating isles, height in metres for creatures. */
   n: number;
+  creature?: CreatureId;
 }
 
 export interface Landmark { id: string; x: number; z: number; r: number }
@@ -92,6 +100,7 @@ export const ROADS: readonly (readonly Point[])[] = [
   [[122, 124], [140, 160], [165, 205], [200, 262], [256, 318], [318, 380], [392, 462], [480, 560], [700, 740], [960, 920], [1220, 1130], [1400, 1290], [1520, 1327], [1560, 1324]],
   [[-162, 20], [-196, 12], [-236, 36], [-272, 66], [-330, 70], [-430, 60], [-560, 40], [-800, -80], [-1200, -260], [-1600, -600], [-1950, -1000], [-2080, -1300], [-2100, -1376]],
   [[-106, -86], [-150, -130], [-176, -190], [-130, -262], [-100, -340], [-110, -440], [-90, -560], [0, -800], [120, -1300], [60, -1900], [240, -2360], [300, -2586]],
+  [[480, 560], [456, 566], [436, 580], [430, 594, 46]],
   [[-1200, -260], [-1700, 200], [-2300, 620], [-2720, 860], [-2800, 910]],
   [[700, 740], [500, 1200], [120, 1700], [-250, 2300], [-490, 2900], [-520, 3010], [-570, 3024], [-600, 3018]],
   [[1560, 1324], [1660, 1330], [2100, 1270], [2700, 1000], [3300, 800], [3860, 640], [3900, 630]],
@@ -117,6 +126,9 @@ const golem = (side: number): Structure => {
   return at('golem', x, z, GATE_ROT + Math.PI, 3, 3, 0);
 };
 
+/** `y` is only given for flying creatures. */
+const creature = (id: CreatureId, x: number, z: number, rot: number, height: number, girth: number, y: number | null = null): Structure => ({ ...at('creature', x, z, rot, girth, girth, height, y), creature: id });
+
 const VALLEY: readonly Structure[] = [
   at('dock', -34, 80, 0, 4.2, 34, 0, 1.3),
   at('pavilion', -66, 93, Math.PI * 0.85, 9, 9, 6),
@@ -133,6 +145,10 @@ const VALLEY: readonly Structure[] = [
   at('dock', 114, 24, Math.PI / 2, 3.2, 22, 0, 1.4),
   at('pavilion', 100, 24, Math.PI / 2, 8.4, 8.4, 4, 1.4),
   at('pavilion', -184, 38, 1.9, 7.6, 7.6, 8),
+  creature('steleTortoise', -17, 105, 2.6, 3.6, 5),
+  creature('cloudLion', 38, -110, 0.5, 3.4, 4),
+  creature('valleySpirit', -174, 27, 0.9, 3.2, 3),
+  creature('stormDragon', 150, -170, -0.7, 42, 0, 134),
   at('boat', 10, 8, 0.7, 2, 6.4, 0, 0),
   at('boat', -28.5, 71, 0.12, 2, 6.4, 0, 0),
   ...([[-1, 107], [-90, 104], [-156, 40], [-124, -62], [66, -104], [150, -30], [143, 12], [102, 128], [1, -108], [29, -108], [1, -133], [29, -133], [138, -150], [168, -150]] as const)
@@ -163,9 +179,31 @@ const shrine = (x: number, z: number, h: number): Site => ({
   structures: [at('pavilion', x, z, 0, 8.4, 8.4, 8), ...lanterns(x, z, [[-7, 6], [7, 6]])],
 });
 
+/** The scanned tower stands on its own terrace beside the south road, entrance to the north. */
+const LANGYA = { x: 430, z: 652, h: 46 } as const;
+const langya: Site = {
+  pad: { x: LANGYA.x, z: LANGYA.z, r: 70, h: LANGYA.h, falloff: 60 },
+  structures: [
+    at('langya', LANGYA.x, LANGYA.z, Math.PI, 64, 112, 0), creature('celestialArbiter', LANGYA.x + 11, LANGYA.z - 9, Math.PI, 4.6, 2.6),
+    ...lanterns(LANGYA.x, LANGYA.z, [[-8, -62], [8, -62]]),
+  ],
+};
+/** Hillside behind the terraces of Langya Pavilion: heights above the pad from north to south, between a wall in the west and a slope in the east. */
+export const LANGYA_HILL = {
+  x: [446, 451, 463, 506],
+  profile: [[634, 0], [644, 4.9], [651, 5.1], [656, 7], [665, 7.3], [669, 11.6], [701, 11.6], [728, 0]],
+} as const;
+const inhabited = (site: Site, ...residents: Structure[]): Site => ({ ...site, structures: [...site.structures, ...residents] });
+
 export const SITES: readonly Site[] = [
-  settlement(1560, 1310, 3), settlement(300, -2600, 60), settlement(-600, 3000, 40), settlement(3900, 616, 40),
-  temple(-2100, -1400, 78), temple(3400, -1800, 16), shrine(-2800, 900, 36),
+  langya,
+  settlement(1560, 1310, 3),
+  inhabited(settlement(300, -2600, 60), creature('frostWolf', 323, -2578, -0.7, 4.2, 6)),
+  inhabited(settlement(-600, 3000, 40), creature('cloudLion', -622, 3021, 0.7, 3.8, 4.4)),
+  inhabited(settlement(3900, 616, 40), creature('voidRoc', 3900, 590, 0.4, 13, 0, 78)),
+  inhabited(temple(-2100, -1400, 78), creature('lavaGolem', -2080, -1382, 0.4, 7, 5.6), creature('flameDragon', -2100, -1400, 0.3, 36, 0, 132)),
+  inhabited(temple(3400, -1800, 16), creature('valleySpirit', 3420, -1782, 0.5, 4, 3.6), creature('stormDragon', 3400, -1800, 0.2, 32, 0, 70)),
+  inhabited(shrine(-2800, 900, 36), creature('tombKing', -2789, 893, -0.4, 4.4, 2.6)),
 ];
 
 /** Floating immortal isles, reachable by sword: x, z, elevation of the meadow on top, radius. */
@@ -195,6 +233,7 @@ export const LANDMARKS: readonly Landmark[] = [
   { id: 'eastGate', x: 3900, z: 616, r: 40 },
   { id: 'skyPagoda', x: -2100, z: -1400, r: 34 },
   { id: 'seaPagoda', x: 3400, z: -1800, r: 34 },
+  { id: 'langya', x: 430, z: 652, r: 62 },
   { id: 'westShrine', x: -2800, z: 900, r: 20 },
 ];
 

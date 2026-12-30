@@ -1,6 +1,6 @@
 import { GRID_STEP, TILE_CELLS, TILE_ROW, TILE_SIZE, WORLD_SEED } from './config';
 import { ISLANDS, islandsNear, landAt, MASSIFS, VOLCANO, type Biome, type Island, type Land } from './islands';
-import { FALL_DIR, LAKE, LAKES, MESA, PADS, PATHS, PEAKS, RIVERS, ROADS, samplePolyline, type Peak } from './layout';
+import { FALL_DIR, LAKE, LANGYA_HILL, LAKES, MESA, PADS, PATHS, PEAKS, RIVERS, ROADS, samplePolyline, type Peak } from './layout';
 import { clamp, fbm, lerp, mulberry32, noise2, ridged, smoothstep } from './math';
 
 const FAR = 1e3;
@@ -249,6 +249,14 @@ function naturalHeight(x: number, z: number, islands: readonly Island[], peaks: 
 const PADS_REACH = (x0: number, z0: number, x1: number, z1: number) =>
   PADS.filter((p) => p.x + p.r + p.falloff > x0 && p.x - p.r - p.falloff < x1 && p.z + p.r + p.falloff > z0 && p.z - p.r - p.falloff < z1);
 
+function langyaHill(x: number, z: number): number {
+  const { x: [wall, crest, brow, foot], profile } = LANGYA_HILL;
+  if (x <= wall || x >= foot || z <= profile[0][0] || z >= profile[profile.length - 1]![0]) return 0;
+  const i = profile.findIndex(([end]) => z < end);
+  const [[z0, h0], [z1, h1]] = [profile[i - 1]!, profile[i]!];
+  return lerp(h0, h1, smoothstep(z0, z1, z)) * smoothstep(wall, crest, x) * (1 - smoothstep(brow, foot, x));
+}
+
 /** Elevation before paths are graded in. */
 function composeHeight(x: number, z: number, islands: readonly Island[], peaks: readonly Peak[], pads: typeof PADS, rivers: readonly number[], roadDistance: number): number {
   const main = RIVERS[1]!;
@@ -257,6 +265,7 @@ function composeHeight(x: number, z: number, islands: readonly Island[], peaks: 
     const d = Math.hypot(x - p.x, z - p.z);
     if (d < p.r + p.falloff) h = lerp(p.h, h, smoothstep(p.r, p.r + p.falloff, d));
   }
+  h += langyaHill(x, z);
   for (let k = 0; k < RIVERS.length; k++) {
     const r = RIVERS[k]!;
     const d = rivers[k]!;

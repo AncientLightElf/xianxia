@@ -9,6 +9,7 @@ import { saveSettings, type Settings } from '../persistence/settings';
 import { FollowCamera } from '../player/FollowCamera';
 import { HorseView } from '../player/HorseView';
 import { LocalPlayer } from '../player/LocalPlayer';
+import { BODIES, bodyOf, type Body } from '../player/bodies';
 import { PlayerView } from '../player/PlayerView';
 import { TechniqueEffects } from '../player/TechniqueEffects';
 import { CollisionWorld } from '../shared/collision';
@@ -27,6 +28,7 @@ import { Architecture, createArchitectureMaterial, createLayerTexture, haloPixel
 import { installAtmosphere, mood, sharedUniforms, type TimeOfDay } from '../world/atmosphere';
 import { Grass } from '../world/Grass';
 import { GroundMaps } from '../world/GroundMaps';
+import { Monuments } from '../world/Monuments';
 import { Scenery } from '../world/Scenery';
 import { Sky } from '../world/Sky';
 import { SkyLanterns } from '../world/SkyLanterns';
@@ -39,7 +41,7 @@ import { LobbyScene } from './LobbyScene';
 import { PerfMonitor } from './PerfMonitor';
 import { AdaptiveQuality, detectTier } from './Quality';
 
-const CRITICAL: readonly AssetName[] = ['player.glb', 'terrain-detail.webp', 'noise.webp', 'water-normal.webp', 'architecture.webp'];
+const CRITICAL: readonly AssetName[] = ['terrain-detail.webp', 'noise.webp', 'water-normal.webp', 'architecture.webp'];
 const SAVE_INTERVAL = 5;
 /** Radius that must be present before the player may enter. */
 const ENTRY_DISTANCE = 230;
@@ -55,6 +57,7 @@ interface World {
   grass: Grass;
   vegetation: Vegetation;
   architecture: Architecture;
+  monuments: Monuments;
   scenery: Scenery;
   player: LocalPlayer;
   view: PlayerView;
@@ -87,6 +90,8 @@ export class Game {
   private sinceSave = 0;
   private sinceExplore = 1;
   private readonly fog: FogExp2;
+  private body: Body = BODIES[0]!;
+  private dressing: Promise<void> = Promise.resolve();
   private roster!: Roster;
   private lobby!: Lobby;
   private mode: 'lobby' | 'world' = 'lobby';
@@ -139,15 +144,17 @@ export class Game {
 
   /** Loads what is needed to stand in the world, reporting progress in 0..1. */
   async load(onProgress: (fraction: number) => void): Promise<void> {
-    const loading = (extra: number): void => onProgress(this.assets.progress(CRITICAL) * 0.94 + extra);
+    const roster = await this.store.load();
+    const body = this.body = bodyOf(roster.characters.find((c) => c.id === roster.selected)!.body);
+    const critical = [body.light, ...CRITICAL];
+    const loading = (extra: number): void => onProgress(this.assets.progress(critical) * 0.94 + extra);
     this.assets.onProgress = () => loading(0);
-    const [hero, detail, noise, normals, strip, roster] = await Promise.all([
-      this.assets.model('player.glb', 10),
+    const [hero, detail, noise, normals, strip] = await Promise.all([
+      this.assets.model(body.light, 10),
       this.assets.texture('terrain-detail.webp', 9, 8),
       this.assets.texture('noise.webp', 9),
       this.assets.texture('water-normal.webp', 9),
       this.assets.image('architecture.webp', 9, false),
-      this.store.load(),
     ]);
     this.assets.onProgress = null;
 
@@ -161,9 +168,10 @@ export class Game {
     const material = createArchitectureMaterial(createLayerTexture(strip));
     const architecture = new Architecture(material);
     const scenery = new Scenery(noise);
-    const streamer = new TileStreamer(collision, [maps, terrain, vegetation, architecture]);
     const environment = (this.environment = sky.bakeEnvironment(this.renderer));
-    const view = new PlayerView(hero, environment);
+    const monuments = new Monuments(environment, architecture, async (name) => (await this.assets.model(name, 1)).scene, (o) => this.renderer.compileAsync(o, this.world!.camera.camera, this.scene));
+    const streamer = new TileStreamer(collision, [maps, terrain, vegetation, architecture, monuments]);
+    const view = new PlayerView(hero, environment, body);
     this.roster = roster;
     const player = new LocalPlayer(collision);
     const camera = new FollowCamera(player.state.yaw);
@@ -174,11 +182,11 @@ export class Game {
     const lanterns = new SkyLanterns();
     const stage = new LobbyScene(noise, material, this.fog);
 
-    this.scene.add(terrain.group, water.mesh, grass.mesh, vegetation.group, architecture.group, scenery.group, effects.group, lanterns.group, sky.mesh);
-    this.world = { collision, streamer, terrain, water, grass, vegetation, architecture, scenery, player, view, camera, map, exploration, effects, lanterns, stage };
+    this.scene.add(terrain.group, water.mesh, grass.mesh, vegetation.group, architecture.group, monuments.group, scenery.group, effects.group, lanterns.group, sky.mesh);
+    this.world = { collision, streamer, terrain, water, grass, vegetation, architecture, monuments, scenery, player, view, camera, map, exploration, effects, lanterns, stage };
     this.lobby = new Lobby(roster, {
       changed: () => this.selectCharacter(),
-      previewRobe: (robe) => this.world!.view.setRobe(robe),
+      previewBody: (id) => void this.wear(id),
       start: (progress) => this.enterWorld(progress),
     });
     this.bindTurntable();
@@ -205,11 +213,11 @@ export class Game {
 
   private selectCharacter(): void {
     const w = this.world!;
-    const { state, discovered, robe, name } = this.lobby.selected;
+    const { state, discovered, body, name } = this.lobby.selected;
     w.player = new LocalPlayer(w.collision, state ?? {});
     w.exploration = new Exploration(discovered);
     w.map.setDiscovered(w.exploration.found);
-    w.view.setRobe(robe);
+    void this.wear(body);
     this.hud.setName(name);
     this.level = cultivationOf(w.player.state.qi).level;
     this.lobby.render();
@@ -232,6 +240,7 @@ export class Game {
       w.architecture.update();
       await new Promise((r) => setTimeout(r));
     }
+    await this.dressing;
     settleOnGround(w.player.state, w.collision);
     this.scene.add(w.view.root);
     if (this.horse) {
@@ -314,7 +323,7 @@ export class Game {
       attach((await this.assets.model(name, priority)).scene);
       this.quality.settle(2);
     });
-    if (this.quality.preset.heroHd) tasks.push(this.upgradeHero());
+    if (this.quality.preset.heroHd && this.body.detailed) tasks.push(this.wear(this.body.id, true));
     tasks.push(this.assets.model('horse.glb', 7).then((gltf) => {
       this.horse = new HorseView(gltf);
       if (this.mode === 'lobby') w.stage.adopt(w.view, this.horse);
@@ -325,13 +334,24 @@ export class Game {
     for (const r of await Promise.allSettled(tasks)) if (r.status === 'rejected') console.error('Streaming asset failed', r.reason);
   }
 
-  /** Swaps in the detailed hero only after its shaders are compiled, so the change is seamless. */
-  private async upgradeHero(): Promise<void> {
+  /** Dresses the hero in another body, swapping only after its shaders are compiled so the change is seamless. */
+  private wear(id: string, refresh = false): Promise<void> {
+    const body = bodyOf(id);
+    if (body === this.body && !refresh) return this.dressing;
+    this.body = body;
+    return (this.dressing = this.dress(body).catch((error: unknown) => console.error('Body failed to load', body.id, error)));
+  }
+
+  private async dress(body: Body): Promise<void> {
     const w = this.world!;
-    const [detailed, light] = await Promise.all([this.assets.model('player-hd.glb', 6), this.assets.model('player.glb', 6)]);
-    const view = new PlayerView(detailed, this.environment!, light);
+    const detailed = this.quality.preset.heroHd ? body.detailed : undefined;
+    const [main, proxy] = await Promise.all([this.assets.model(detailed ?? body.light, 8), detailed ? this.assets.model(body.light, 8) : null]);
+    const view = new PlayerView(main, this.environment!, body, proxy);
     await this.renderer.compileAsync(view.root, w.camera.camera, this.scene);
-    view.setRobe(this.lobby.selected.robe);
+    if (body !== this.body) {
+      view.dispose();
+      return;
+    }
     w.view.root.removeFromParent();
     w.view.dispose();
     w.view = view;
@@ -395,6 +415,7 @@ export class Game {
     if (this.frames++ % 20 === 0) w.water.active = this.waterNear(s.x, s.z);
     w.vegetation.update(eye, dir, Math.atan(Math.tan((w.camera.camera.fov * Math.PI) / 360) * w.camera.camera.aspect));
     w.grass.update(eye, dir);
+    w.monuments.update(this.time, eye);
     w.scenery.update(this.time, eye, this.fog.density);
     this.updateSun(s.x, s.y, s.z, dir);
 

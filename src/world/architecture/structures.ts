@@ -243,13 +243,13 @@ function isle(b: Builder, s: PlacedStructure): void {
   const r = s.w / 2;
   const rim = (a: number): number => r * (1.04 + 0.1 * fbm(Math.cos(a) * 1.6 + s.n * 7, Math.sin(a) * 1.6, 3, 9));
   const rock = (u: number, v: number): [number, number, number] => {
-    const a = -u * Math.PI * 2;
+    const a = u * Math.PI * 2;
     const [cx, cz] = [Math.cos(a), Math.sin(a)];
     const q = rim(a) * ((1 - v) ** 0.72 * (0.86 + 0.42 * fbm(cx * 3 + v * 5, cz * 3 + s.n, 3, 13)) + 0.14 * (1 - v)) + 0.02;
     return [cx * q, -0.25 - v * r * (1.3 + 0.7 * fbm(cx * 2.6 + s.n, cz * 2.6, 2, 17)), cz * q];
   };
   const [nu, nv] = b.fine ? [40, 14] : [18, 6];
-  b.patch(nu, nv, rock, (u, v) => [u * r * 0.7, v * r * 0.24], MAT.cliff, false, (u, v) => 0.7 + 0.55 * fbm(u * 26, v * 9, 2, s.n) - v * 0.25);
+  b.patch(nu, nv, rock, (u, v) => [u * r * 0.7, v * r * 0.24], MAT.cliff, false, (u, v) => 1.15 + 0.6 * fbm(u * 26, v * 9, 2, s.n) - v * 0.2);
   b.patch(nu, b.fine ? 5 : 2, (u, v) => {
     const a = -u * Math.PI * 2;
     const q = rim(a) * (1 - v);

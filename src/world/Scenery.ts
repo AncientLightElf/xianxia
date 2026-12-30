@@ -20,7 +20,7 @@ function effectMaterial(noise: Texture, vertexShader: string, fragmentShader: st
 }
 
 export interface Flyer { object: Object3D; centre: Vector3; radius: number; speed: number; phase: number; bank: number }
-interface FlyerSpec extends Omit<Flyer, 'object'> { scale: number; flap: number; span: number; color?: string; glow?: string }
+interface FlyerSpec extends Omit<Flyer, 'object'> { scale: number; flap: number; span: number; color?: string }
 
 /** A winged creature whose wings beat in the vertex shader. */
 export function createFlyer(source: Object3D, o: FlyerSpec): Flyer {
@@ -29,7 +29,7 @@ export function createFlyer(source: Object3D, o: FlyerSpec): Flyer {
   source.traverse((n) => {
     if (!(n instanceof Mesh)) return;
     const map = (n.material as { map?: Texture }).map ?? null;
-    const material = new MeshLambertMaterial({ map, side: DoubleSide, color: o.color ?? '#ffffff', emissive: o.glow ?? '#000000' });
+    const material = new MeshLambertMaterial({ map, side: DoubleSide, color: o.color ?? '#ffffff' });
     material.onBeforeCompile = (s) => {
       s.uniforms.uTime = sharedUniforms.uTime;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>

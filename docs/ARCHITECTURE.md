@@ -29,6 +29,8 @@ Pedalaman didominasi dataran tinggi: `HIGHLAND` di `terrain.ts` mengatur tinggi 
 
 ## Lobi
 
+`Monuments` memuat makhluk, Grand Hall, dan Langya Pavilion saat pemain mendekat (250–900 m tergantung ukuran) dan membuangnya lagi setelah jauh. Kolisi Langya memakai grid ketinggian 0,5 m di `langyaField.ts`, jadi tangganya bisa dinaiki tanpa memuat model.
+
 `LobbyScene` adalah scene terpisah yang meminjam hero dan kuda dari dunia, dengan susunan lampu yang sama supaya shader tidak dikompilasi dua kali. Selama lobi tampil, tile di sekitar karakter terpilih sudah dimuat.
 
 ## Tier kualitas

@@ -32,7 +32,7 @@ function paint(tile: TerrainTile): HTMLCanvasElement {
   ctx.lineWidth = 0.7;
   ctx.scale(1 / GRID_STEP, 1 / GRID_STEP);
   for (const s of STRUCTURES) {
-    if (s.kind === 'stoneLantern' || s.kind === 'golem' || s.kind === 'boat') continue;
+    if (s.kind === 'stoneLantern' || s.kind === 'golem' || s.kind === 'boat' || s.kind === 'creature') continue;
     const [x, z] = [s.x - tile.tx * TILE_SIZE, s.z - tile.tz * TILE_SIZE];
     if (Math.min(x, z) < -30 || Math.max(x, z) > TILE_SIZE + 30) continue;
     ctx.save();

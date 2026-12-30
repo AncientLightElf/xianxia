@@ -5,7 +5,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 /** Approximate transfer sizes in KB, used to weight the loading bar. */
 const MANIFEST = {
   'player.glb': 516, 'player-hd.glb': 1318, 'terrain-detail.webp': 93, 'noise.webp': 12, 'water-normal.webp': 15, 'architecture.webp': 74,
-  'trees.glb': 395, 'horse.glb': 334, 'golem.glb': 33, 'crane.glb': 38, 'dragon.glb': 104,
+  'trees.glb': 418, 'horse.glb': 334, 'golem.glb': 33, 'crane.glb': 38, 'dragon.glb': 104,
+  'hero-azure.glb': 1014, 'hero-crimson.glb': 1400, 'hero-shadow.glb': 1603, 'hero-wanderer.glb': 1713, 'hall.glb': 1306, 'langya.glb': 1238,
+  'frost-wolf.glb': 617, 'cloud-lion.glb': 473, 'valley-spirit.glb': 502, 'stele-tortoise.glb': 483, 'lava-golem.glb': 362, 'tomb-king.glb': 453,
+  'celestial-arbiter.glb': 500, 'flame-dragon.glb': 557, 'storm-dragon.glb': 516, 'void-roc.glb': 537,
 } as const;
 export type AssetName = keyof typeof MANIFEST;
 

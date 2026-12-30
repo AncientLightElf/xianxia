@@ -1,18 +1,13 @@
-import { AnimationMixer, Group, LoopOnce, Mesh, Skeleton, SkinnedMesh, Vector4, type AnimationAction, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
+import { AnimationMixer, Group, LoopOnce, Mesh, Skeleton, SkinnedMesh, type AnimationAction, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { damp, wrapAngle } from '../shared/math';
 import { GAITS, TECHNIQUES, type CharacterState } from '../shared/motor';
 import { glslColor, mood } from '../world/atmosphere';
 import { NO_REFLECT_LAYER } from '../world/Water';
+import type { Body } from './bodies';
 import { createPlayerClips, ONE_SHOTS, type ClipName } from './clips';
 import { createSword } from './sword';
 import type { HorseView } from './HorseView';
-
-/** Robe dyes: multiplier on the cloth's own light and shade. The first keeps the original texture. */
-export const ROBES = [
-  { swatch: '#4c5878', dye: null }, { swatch: '#a3312f', dye: [1.75, 0.2, 0.17] }, { swatch: '#3f8f70', dye: [0.28, 1.3, 0.8] },
-  { swatch: '#7d4aa6', dye: [1.05, 0.42, 1.8] }, { swatch: '#c79a3c', dye: [1.9, 1.15, 0.26] }, { swatch: '#e4e9f2', dye: [2.7, 2.85, 3.2] },
-] as const;
 
 /** Fast techniques override the arms almost completely while legs keep their gait. */
 const TECHNIQUE_WEIGHT = 9;
@@ -33,13 +28,12 @@ export class PlayerView {
   private pitch = 0;
   private drawn = 0;
   private lastAct = 0;
-  private readonly dye = { value: new Vector4(1, 1, 1, 0) };
   /** The blade ridden in flight and the same blade in the hand. */
   private readonly mountSword: Object3D;
   private readonly handSword: Object3D;
 
   /** With `proxy`, a lighter copy on the same skeleton stands in for shadows and reflections. */
-  constructor(gltf: GLTF, environment: Texture, proxy: GLTF | null = null) {
+  constructor(gltf: GLTF, environment: Texture, private readonly body: Body, proxy: GLTF | null = null) {
     this.model = gltf.scene;
     this.root.add(this.model);
     this.model.traverse((o) => {
@@ -55,14 +49,9 @@ export class PlayerView {
       if (m.normalMap) m.normalScale.setScalar(0.8);
       // A soft sky rim lifts the dark robe off dark backgrounds.
       m.onBeforeCompile = (s) => {
-        s.uniforms.uDye = this.dye;
-        // Dye only cloth: skin and gold trim are warm, the robe is neutral to cool.
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uDye;').replace('#include <map_fragment>', `#include <map_fragment>
-          float cloth = 1.0 - smoothstep( 0.04, 0.22, ( diffuseColor.r - diffuseColor.b ) / max( diffuseColor.r, 0.02 ) );
-          float shade = dot( diffuseColor.rgb, vec3( 0.3, 0.5, 0.2 ) );
-          diffuseColor.rgb = mix( diffuseColor.rgb, min( shade * mix( uDye.rgb, vec3( 1.0 ), smoothstep( 0.42, 0.95, shade ) * 0.6 ), 1.0 ), cloth * uDye.a );`).replace('#include <opaque_fragment>', `
+        s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
           float rim = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 );
-          outgoingLight += ${glslColor(mood.skyLight)} * rim * ( 0.12 + 0.5 * dot( diffuseColor.rgb, vec3( 0.33 ) ) );
+          outgoingLight += ${glslColor(mood.skyLight)} * rim * ( 0.12 + 0.5 * min( 0.12, dot( diffuseColor.rgb, vec3( 0.33 ) ) ) );
           #include <opaque_fragment>`);
       };
     });
@@ -89,12 +78,6 @@ export class PlayerView {
       a.play().setEffectiveWeight(this.weights[name]);
       this.actions[name] = a;
     }
-  }
-
-  setRobe(index: number): void {
-    const { dye } = ROBES[index] ?? ROBES[0];
-    if (dye) this.dye.value.set(dye[0], dye[1], dye[2], 1);
-    else this.dye.value.w = 0;
   }
 
   private attachProxy(proxy: GLTF, environment: Texture): void {
@@ -178,7 +161,7 @@ export class PlayerView {
     this.pitch = damp(this.pitch, flying ? Math.min(0.16, speed * 0.006) - s.vy * 0.022 : 0, 5, dt);
     this.drawn = s.act === 'strike' || s.act === 'wave' ? SHEATHE_AFTER : this.drawn - dt;
     this.mountSword.visible = flying;
-    this.handSword.visible = this.drawn > 0 && !flying;
+    this.handSword.visible = this.drawn > 0 && !flying && !this.body.armed;
 
     this.root.position.set(s.x, s.y, s.z);
     this.root.rotation.set(this.pitch, s.yaw, this.lean, 'YXZ');
@@ -192,6 +175,7 @@ export class PlayerView {
       if (!(o instanceof Mesh)) return;
       const m = o.material as MeshStandardMaterial;
       m.map?.dispose();
+      m.normalMap?.dispose();
       m.metalnessMap?.dispose();
       m.dispose();
       o.geometry.dispose();

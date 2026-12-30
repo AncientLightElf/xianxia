@@ -36,6 +36,7 @@ npm run preview
 | --- | --- |
 | `npm test` | Uji terrain, tile, dan motor karakter (berjalan di semua jalan, dua arah) |
 | `npm run typecheck` | TypeScript strict |
+| `node tools/build-clay.mjs` | Mengemas model clay dan bangunan yang sudah di-bake (lihat `tools/clay/README.md`) |
 | `npm run assets` | Membangun ulang `public/assets` dari `assets-src/` (sumber mentah tidak di-commit) |
 
 ## Kontrol
@@ -55,7 +56,7 @@ npm run preview
 | Sembunyikan HUD / Performa | H / F3 | Ikon mata / Pengaturan |
 | Jalan pelan | X | Dorong joystick sedikit |
 
-Lobi menampung sampai tiga karakter (nama dan warna jubah). Data tersimpan di browser perangkat, belum di server.
+Lobi menampung sampai tiga karakter (nama dan salah satu dari lima tampilan di `src/player/bodies.ts`). Data tersimpan di browser perangkat, belum di server.
 
 ## Struktur
 

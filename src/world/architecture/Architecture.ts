@@ -5,7 +5,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PlacedStructure } from '../../shared/collision';
 import { mood, sharedUniforms } from '../atmosphere';
-import { tileKey } from '../../shared/config';
+import { tileKey, tileOf } from '../../shared/config';
 import type { StreamedTile, TileLayer } from '../TileStreamer';
 import { bakeGeometry } from '../Vegetation';
 import { Builder } from './Builder';
@@ -59,6 +59,9 @@ interface Site { group: Group; queue: PlacedStructure[]; flames: Vector3[]; gole
 export class Architecture implements TileLayer {
   readonly group = new Group();
   private readonly sites = new Map<number, Site>();
+  /** Simple versions that give way to a detailed model up close. */
+  private readonly standIns = new Map<PlacedStructure, Object3D>();
+  private readonly replaced = new WeakSet<PlacedStructure>();
   private statue: { geometry: BufferGeometry; scale: number } | null = null;
 
   constructor(private readonly material: MeshLambertMaterial) {}
@@ -77,6 +80,14 @@ export class Architecture implements TileLayer {
     this.sites.delete(key);
     this.group.remove(site.group);
     for (const g of site.geometries) g.dispose();
+    for (const s of this.standIns.keys()) if (tileKey(tileOf(s.x), tileOf(s.z)) === key) this.standIns.delete(s);
+  }
+
+  setStandIn(s: PlacedStructure, visible: boolean): void {
+    if (visible) this.replaced.delete(s);
+    else this.replaced.add(s);
+    const o = this.standIns.get(s);
+    if (o) o.visible = visible;
   }
 
   get pending(): number {
@@ -122,6 +133,10 @@ export class Architecture implements TileLayer {
     lod.updateMatrixWorld(true);
     lod.traverse((o) => { o.matrixAutoUpdate = false; });
     site.group.add(lod);
+    if (s.kind === 'hall' && s.n === 2) {
+      this.standIns.set(s, lod);
+      lod.visible = !this.replaced.has(s);
+    }
   }
 
   private mesh(site: Site, geometry: BufferGeometry, castShadow: boolean): Mesh {

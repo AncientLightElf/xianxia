@@ -59,7 +59,7 @@ export class LobbyScene {
   }
 
   addDragon(source: Object3D): void {
-    this.dragon = createFlyer(source, { scale: 1.9, centre: new Vector3(-2.4, 3.9, -25), radius: 5, speed: 0.12, phase: 0.4, bank: 0.2, flap: 1.3, span: 6, color: '#b9c6ff', glow: '#141f6e' });
+    this.dragon = createFlyer(source, { scale: 1.9, centre: new Vector3(-2.4, 3.9, -25), radius: 5, speed: 0.12, phase: 0.4, bank: 0.2, flap: 1.3, span: 6 });
     this.scene.add(this.dragon.object);
   }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CollisionWorld, generateWorldTile } from '../src/shared/collision';
 import { TICK_DT, TILE_CELLS, TILE_ROW } from '../src/shared/config';
 import { ISLANDS, landAt } from '../src/shared/islands';
-import { LANDMARKS, PATHS, ROADS, SPAWN, STRUCTURES, samplePolyline } from '../src/shared/layout';
+import { CREATURES, LANDMARKS, PATHS, ROADS, SPAWN, STRUCTURES, samplePolyline } from '../src/shared/layout';
 import { cultivationOf, qiForLevel } from '../src/shared/cultivation';
 import { Button, createCharacter, qiRate, stepCharacter, type CharacterState } from '../src/shared/motor';
 import { SPECIES } from '../src/shared/scatter';
@@ -12,12 +12,12 @@ import { parseRecord } from '../src/persistence/CharacterStore';
 const world = new CollisionWorld((tx, tz) => generateWorldTile(tx, tz, 1));
 
 /** Drives a character through waypoints the way a player would, returning the index it got stuck at. */
-function follow(s: CharacterState, points: { x: number; z: number }[], buttons = 0): number {
+function follow(s: CharacterState, points: { x: number; z: number }[], buttons = 0, reach = 1.2): number {
   let seq = 0;
   for (let i = 0; i < points.length; i++) {
     const p = points[i]!;
     let ticks = 0;
-    while (Math.hypot(p.x - s.x, p.z - s.z) > 1.2) {
+    while (Math.hypot(p.x - s.x, p.z - s.z) > reach) {
       if (ticks++ > 420) return i;
       const d = Math.hypot(p.x - s.x, p.z - s.z);
       stepCharacter(s, { seq: seq++, moveX: (p.x - s.x) / d, moveZ: (p.z - s.z) / d, buttons }, world, TICK_DT);
@@ -216,6 +216,33 @@ describe('character motor', () => {
     expect(r.x).toBeLessThanOrEqual(5000);
   });
 
+  it('climbs the stairs of Langya Pavilion from the plaza to the tower platform', () => {
+    const s = createCharacter();
+    Object.assign(s, { x: 430, z: 588, y: world.heightAt(430, 588) });
+    const stairs = [[430, 638], [422, 644.8], [416.3, 646.7], [408.6, 647.4], [408.8, 649.6], [410.1, 650.7], [411, 657.6], [415.4, 658.7], [416.3, 660.8], [409.4, 663.6], [407.9, 670], [408, 695.6], [409.6, 696.8], [411.7, 697.6], [412.2, 702.5], [414.2, 702.4], [414.3, 694]] as const;
+    const route = [[430, 588] as const, ...stairs].flatMap(([x, z], i, all) => {
+      const [px, pz] = all[Math.max(0, i - 1)]!;
+      const n = Math.ceil(Math.hypot(x - px, z - pz) / 4);
+      return Array.from({ length: n }, (_, k) => ({ x: px + ((x - px) * (k + 1)) / n, z: pz + ((z - pz) * (k + 1)) / n }));
+    });
+    const stuck = follow(s, route, 0, 0.5);
+    expect(stuck, `stuck at ${JSON.stringify(route[stuck])} from ${s.x.toFixed(1)}, ${s.y.toFixed(1)}, ${s.z.toFixed(1)}`).toBe(-1);
+    expect(s.y).toBeGreaterThan(58);
+  });
+
+  it('gives every creature firm, dry ground clear of the roads', () => {
+    const roads = PATHS.flatMap((p) => samplePolyline(p, 2));
+    const found = STRUCTURES.filter((s) => s.creature);
+    expect(new Set(found.map((s) => s.creature)).size).toBe(Object.keys(CREATURES).length);
+    for (const s of found) {
+      if (CREATURES[s.creature!].flying) expect(s.y! - world.heightAt(s.x, s.z), s.creature).toBeGreaterThan(12);
+      else {
+        expect(world.heightAt(s.x, s.z), s.creature).toBeGreaterThan(0.3);
+        for (const p of roads) expect(Math.hypot(p.x - s.x, p.z - s.z), `${s.creature} at ${s.x}, ${s.z}`).toBeGreaterThan(s.w / 2 + 0.6);
+      }
+    }
+  });
+
   it('keeps landmarks above water', () => {
     for (const l of LANDMARKS) expect(world.groundAt(l.x, l.z, 100, 0), l.id).toBeGreaterThan(0);
   });
@@ -224,7 +251,7 @@ describe('character motor', () => {
 describe('saved characters', () => {
   it('accepts first-release saves and rejects damaged ones', () => {
     const old = { version: 1, name: 'Wang Lin', state: { x: 1, y: 2, z: 3, yaw: 0, health: 90, stamina: 80 }, discovered: ['dock'], savedAt: 5 };
-    expect(parseRecord(old)).toMatchObject({ name: 'Wang Lin', robe: 0, state: { x: 1, qi: 0, stance: 'foot' }, discovered: ['dock'] });
+    expect(parseRecord(old)).toMatchObject({ name: 'Wang Lin', body: 'wanglin', state: { x: 1, qi: 0, stance: 'foot' }, discovered: ['dock'] });
     expect(parseRecord({ ...old, state: null })?.state).toBeNull();
     for (const bad of [null, 7, {}, { ...old, version: 9 }, { ...old, state: { ...old.state, x: 'a' } }]) expect(parseRecord(bad)).toBeNull();
   });
