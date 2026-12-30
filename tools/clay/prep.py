@@ -21,6 +21,11 @@ def main(n):
     p=np.concatenate(P);f=np.concatenate(F); p=np.stack([p[:,0],p[:,2],-p[:,1]],1); h=np.ptp(p[:,1]); p=(p-[p[:,0].mean()*0,p[:,1].min(),0])/h
     p,f=weld(p.astype('d'),f)
     if len(f)>260000: q,g=fs.simplify(p.astype('f'),f.astype('i'),target_count=260000,agg=2); p,f=weld(q.astype('d'),g)
-    c=cavity(p,f); np.savez(n+'.npz',p=p.astype('f'),f=f.astype('i'),cav=c.astype('f'),n=normals(p,f).astype('f')); print(n,len(p),len(f),p.min(0).round(2),p.max(0).round(2),flush=True)
+    keep={}
+    if len(f)<60000:                       # light sources: painted on a planar subdivision, shipped with their own vertices
+        keep=dict(p0=p.astype('f'),f0=f.astype('i'))
+        for _ in range(2):
+            e=np.sort(np.concatenate([f[:,[0,1]],f[:,[1,2]],f[:,[2,0]]]),1); u,i=np.unique(e,axis=0,return_inverse=True); i=i.ravel().reshape(3,-1)+len(p); p=np.concatenate([p,p[u].mean(1)]); f=np.concatenate([np.c_[f[:,0],i[0],i[2]],np.c_[f[:,1],i[1],i[0]],np.c_[f[:,2],i[2],i[1]],np.c_[i[0],i[1],i[2]]])
+    c=cavity(p,f); np.savez(n+'.npz',**keep,p=p.astype('f'),f=f.astype('i'),cav=c.astype('f'),n=normals(p,f).astype('f')); print(n,len(p),len(f),p.min(0).round(2),p.max(0).round(2),flush=True)
 if __name__=="__main__":
     for n in sys.argv[1:]: main(n)

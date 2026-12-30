@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, Float32BufferAttribute, Group, LinearFilter, Mesh, MeshStandardMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type BufferGeometry, type Object3D, type Texture,
+  CanvasTexture, Float32BufferAttribute, Group, LinearFilter, Mesh, MeshStandardMaterial, SkinnedMesh, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type BufferGeometry, type Object3D, type Texture,
 } from 'three';
 import type { AssetName } from '../assets/AssetManager';
 import type { PlacedStructure } from '../shared/collision';
@@ -14,13 +14,27 @@ interface Model { asset: AssetName; motion: Motion; /** Distance in metres at wh
 
 const CREATURE_MODELS: Record<CreatureId, Model> = {
   frostWolf: { asset: 'frost-wolf.glb', motion: 'breathe', range: 260, name: 'Frost Wolf King' },
-  cloudLion: { asset: 'cloud-lion.glb', motion: 'breathe', range: 260, name: 'Cloud Lion' },
-  valleySpirit: { asset: 'valley-spirit.glb', motion: 'breathe', range: 260, name: 'Valley Spirit' },
-  steleTortoise: { asset: 'stele-tortoise.glb', motion: 'breathe', range: 260, name: 'Stele Tortoise' },
+  cloudLion: { asset: 'cloud-lion.glb', motion: 'breathe', range: 260, name: 'Celestial Winged Lion' },
+  valleySpirit: { asset: 'valley-spirit.glb', motion: 'breathe', range: 260, name: 'Sacred Stag' },
+  steleTortoise: { asset: 'stele-tortoise.glb', motion: 'breathe', range: 260, name: 'Jade Tortoise' },
   lavaGolem: { asset: 'lava-golem.glb', motion: 'breathe', range: 320, name: 'Lava Golem' },
+  mountainApe: { asset: 'mountain-ape.glb', motion: 'breathe', range: 260, name: 'Silverback Titan Ape' },
+  kilnTitan: { asset: 'kiln-titan.glb', motion: 'breathe', range: 300, name: 'Bronze Kiln Titan' },
+  furnaceWarden: { asset: 'furnace-warden.glb', motion: 'breathe', range: 280, name: 'Furnace Warden' },
+  oathGuardian: { asset: 'oath-guardian.glb', motion: 'breathe', range: 220, name: 'Oathbound Guardian' },
+  jadeMonitor: { asset: 'jade-monitor.glb', motion: 'breathe', range: 220, name: 'Jade Monitor' },
+  rootFiend: { asset: 'root-fiend.glb', motion: 'breathe', range: 260, name: 'Root Fiend' },
+  briarMatriarch: { asset: 'briar-matriarch.glb', motion: 'breathe', range: 300, name: 'Briar Matriarch' },
+  crimsonConstruct: { asset: 'crimson-construct.glb', motion: 'breathe', range: 260, name: 'Crimson Construct' },
+  skyBeast: { asset: 'sky-beast.glb', motion: 'breathe', range: 220, name: 'Auspicious Sky Beast' },
+  thunderSaint: { asset: 'thunder-saint.glb', motion: 'breathe', range: 300, name: 'Thunder Dragon Saint' },
+  frostPup: { asset: 'frost-pup.glb', motion: 'breathe', range: 90, name: 'Frost Spirit Wolf' },
+  spiritCrane: { asset: 'spirit-crane.glb', motion: 'breathe', range: 90, name: 'Celestial Crane' },
+  flameLizard: { asset: 'flame-lizard.glb', motion: 'breathe', range: 90, name: 'Volcanic Lizard' },
+  talismanGolem: { asset: 'talisman-golem.glb', motion: 'breathe', range: 110, name: 'Talisman Golem' },
   tombKing: { asset: 'tomb-king.glb', motion: 'breathe', range: 260, name: 'Tomb Emperor' },
   celestialArbiter: { asset: 'celestial-arbiter.glb', motion: 'breathe', range: 260, name: 'Celestial Arbiter' },
-  flameDragon: { asset: 'flame-dragon.glb', motion: 'serpent', range: 620, name: 'Flame Dragon' },
+  flameDragon: { asset: 'flame-dragon.glb', motion: 'serpent', range: 620, name: 'Magma Drake Lord' },
   stormDragon: { asset: 'storm-dragon.glb', motion: 'serpent', range: 620, name: 'Storm Dragon' },
   voidRoc: { asset: 'void-roc.glb', motion: 'wings', range: 520, name: 'Void Roc' },
 };
@@ -140,7 +154,7 @@ export class Monuments implements TileLayer {
     this.loaded.delete(asset);
     for (const { geometry, material } of model.parts) {
       geometry.dispose();
-      for (const map of [material.map, material.normalMap, material.roughnessMap, material.metalnessMap]) map?.dispose();
+      for (const map of [material.map, material.normalMap, material.roughnessMap, material.metalnessMap, material.aoMap, material.emissiveMap]) map?.dispose();
       material.dispose();
     }
   }
@@ -163,7 +177,11 @@ export class Monuments implements TileLayer {
       const wide = new Float32BufferAttribute(position!.count * 3, 3);
       for (let i = 0; i < position!.count; i++) wide.setXYZ(i, position!.getX(i), position!.getY(i), position!.getZ(i));
       geometry.setAttribute('position', wide);
-      geometry.applyMatrix4(o.matrixWorld);
+      if (o instanceof SkinnedMesh) {
+        // Beasts that can also be ridden carry their node transform in the skin; at rest every bone holds the same one.
+        geometry.applyMatrix4(o.skeleton.boneInverses[0]!.clone().premultiply(o.skeleton.bones[0]!.matrixWorld));
+        geometry.deleteAttribute('skinIndex').deleteAttribute('skinWeight');
+      } else geometry.applyMatrix4(o.matrixWorld);
       geometry.computeBoundingSphere();
       if (motion !== 'still') geometry.boundingSphere!.radius *= 1.25;
       parts.push({ geometry, material });
@@ -199,17 +217,19 @@ function animate(material: MeshStandardMaterial, motion: Exclude<Motion, 'still'
 
 function createLabel(name: string, level: string): Sprite {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 96;
   const ctx = canvas.getContext('2d')!;
-  ctx.font = '600 44px "Segoe UI", Roboto, sans-serif';
+  const font = '600 44px "Segoe UI", Roboto, sans-serif';
+  const gap = 16;
+  ctx.font = font;
+  canvas.width = Math.ceil(ctx.measureText(level).width + gap + ctx.measureText(name).width) + 2 * gap;
+  canvas.height = 96;
+  // Resizing a canvas resets its context.
+  ctx.font = font;
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 7;
   ctx.strokeStyle = 'rgb(20 12 8 / 0.85)';
   ctx.lineJoin = 'round';
-  const gap = 16;
-  const width = ctx.measureText(level).width + gap + ctx.measureText(name).width;
-  let x = (512 - width) / 2;
+  let x = gap;
   for (const [text, colour] of [[level, '#ffd76a'], [name, '#ffb09a']] as const) {
     ctx.strokeText(text, x, 48);
     ctx.fillStyle = colour;
@@ -221,7 +241,7 @@ function createLabel(name: string, level: string): Sprite {
   map.minFilter = LinearFilter;
   map.generateMipmaps = false;
   const label = new Sprite(new SpriteMaterial({ map, depthWrite: false, fog: false, toneMapped: false }));
-  label.scale.set(3.4, 3.4 * (96 / 512), 1);
+  label.scale.set(canvas.width / 150, canvas.height / 150, 1);
   label.renderOrder = 70;
   return label;
 }

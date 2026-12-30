@@ -1,4 +1,5 @@
 import type { AssetName } from '../assets/AssetManager';
+import type { Travel } from './mounts';
 
 export interface Body {
   id: string;
@@ -9,13 +10,17 @@ export interface Body {
   detailed?: AssetName;
   /** Carries a sculpted weapon in the right hand. */
   armed?: true;
+  /** Walks with a staff instead of drawing a sword. */
+  staff?: true;
+  travel: Travel;
 }
 
 export const BODIES: readonly Body[] = [
-  { id: 'wanglin', name: 'Renegade Immortal', light: 'player.glb', detailed: 'player-hd.glb' },
-  { id: 'azure', name: 'Azure Disciple', light: 'hero-azure.glb' },
-  { id: 'crimson', name: 'Crimson Blade', light: 'hero-crimson.glb', armed: true },
-  { id: 'shadow', name: 'Shadow Sword Lord', light: 'hero-shadow.glb' },
-  { id: 'wanderer', name: 'Wandering Swordsaint', light: 'hero-wanderer.glb' },
+  { id: 'wanglin', name: 'Renegade Immortal', light: 'player.glb', detailed: 'player-hd.glb', travel: { ground: 'horse', air: 'wraith' } },
+  { id: 'azure', name: 'Azure Disciple', light: 'hero-azure.glb', travel: { ground: 'stag', air: 'sword' } },
+  { id: 'crimson', name: 'Midnight Blade', light: 'hero-crimson.glb', armed: true, travel: { ground: 'horse', air: 'roc' } },
+  { id: 'shadow', name: 'Shadow Sword Lord', light: 'hero-shadow.glb', travel: { ground: 'wolf', air: 'sword' } },
+  { id: 'wanderer', name: 'Wandering Swordsaint', light: 'hero-wanderer.glb', travel: { ground: 'lion', air: 'lion' } },
+  { id: 'mirror', name: 'Mirror Sage', light: 'hero-mirror.glb', staff: true, travel: { ground: 'skyBeast', air: 'staff' } },
 ];
 export const bodyOf = (id: string): Body => BODIES.find((b) => b.id === id) ?? BODIES[0]!;

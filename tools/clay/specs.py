@@ -17,26 +17,8 @@ q=SPECS['oath_4']; q['seeds']+=pts(0,'skirt',(.17,.2),(.15,.3),(.17,.28))+pts(18
 def ramp(c,m,col,k): t=(m*k)[:,None]; return c*(1-t)+hexc(col)*t
 def hexc(s): return np.array([int(s[i:i+2],16)/255 for i in(1,3,5)])
 def ss(a,b,x): t=np.clip((x-a)/(b-a),0,1); return t*t*(3-2*t)
-def wolf(p,n,cav,lab,c):
-    c=ramp(c,ss(.72,.95,p[:,1])*ss(-.1,.5,n[:,1]),'#4d6884',.75); c=ramp(c,ss(.16,.0,p[:,1]),'#56708c',.6); return c
-SPECS['wb_frost_wolf_king']=dict(pal=dict(base=['#dfe8f0','#9db4ca','#ffffff']),fn=wolf)
-SPECS['cloud_boss']=dict(pal=dict(body=['#e0c08c','#b98c52','#f4e2bd'],mane=['#b5652a','#7c3b1b','#e6a655'],wing=['#f0eee6','#a9bccb','#ffffff']),
- seeds=side('body',(0,.5),(.2,.45),(-.3,.3),(.45,.3),(.35,.15),(.7,.2),(-.4,.05),(.42,.05))+side('mane',(-.5,.6),(-.45,.5),(-.4,.73),(-.6,.45),(-.42,.33))+side('wing',(-.3,.9),(0,.8),(.2,.65),(.4,.5),(-.2,.8))+pts(0,'mane',(0,.7),(0,.3),(.1,.5),(-.1,.5))+pts(0,'wing',(-.35,.7),(.4,.7),(-.15,.95),(.25,.95),(.35,.85),(-.25,.85),(-.15,.8),(.2,.8))+pts(180,'wing',(-.35,.8),(.3,.8)),
- fn=lambda p,n,cav,lab,c: ramp(c,(lab=='wing')*ss(.05,.5,-p[:,2]),'#3f7f96',.75))
-SPECS['valley_spirit']=dict(pal=dict(body=['#c9b08a','#93765a','#efe0c4'],mane=['#4f7a4e','#2f5238','#a5c878'],antler=['#efe3c8','#b89a6a','#fff8e4']),
- seeds=side('antler',(-.3,.95),(-.63,.93),(-.54,.9),(-.25,.9),(-.27,.86),(-.48,.87),(-.63,.82))+side('mane',(-.4,.6),(-.5,.5),(-.35,.4),(-.3,.73),(-.45,.35),(.47,.72))+side('body',(0,.5),(.3,.5),(-.3,.12),(.45,.2),(-.1,.55),(.4,.05),(-.2,.45))+pts(0,'antler',(-.23,.88),(-.13,.95),(.2,.9),(.05,.87))+pts(0,'mane',(0,.45),(.1,.6),(0,.3),(-.1,.6)))
-SPECS['phantom_guardian']=dict(pal=dict(stele=['#8d9490','#666f6c','#c4cbc4'],shell=['#2f6658','#1d463f','#7fae8a'],skin=['#8a8456','#5f5f3c','#c4ba82'],mane=['#d8cfae','#a08e62','#f6eed2'],plate=['#b9a56a','#81703f','#ead79c']),
- seeds=side('stele',(.1,.85),(0,.88),(.2,.75),(0,.7),(.1,.68))+side('shell',(0,.5),(.2,.5),(.3,.4),(-.1,.47),(.1,.42),(-.15,.42))+side('skin',(-.35,.12),(.33,.12),(.6,.3),(.45,.32),(-.4,.03),(.3,.03))+side('mane',(-.38,.35),(-.3,.42),(-.5,.5))+side('skin',(-.4,.58))+side('plate',(0,.17),(.12,.15))+pts(0,'mane',(0,.42),(.1,.4)))
 SPECS['wb_magma_drake_lord']=dict(pal=dict(scale=['#a3201c','#5d0f12','#ec7a34'],mane=['#f08a2c','#b8431a','#ffd46a'],horn=['#f1dfb8','#a98650','#fff6dc'],leg=['#c4531f','#7c2713','#f6b05a']),
  seeds=pts(0,'scale',(-.2,.72),(-.35,.55),(0,.42),(.05,.2),(-.2,.04),(-.05,.67),(-.2,.42),(-.35,.05),(.13,.72))+pts(0,'mane',(.05,.9),(0,.83),(.12,.85),(-.5,.13),(-.42,.2),(.05,.78),(-.05,.8))+pts(0,'horn',(.2,.97),(-.12,.95),(.25,.92))+pts(0,'leg',(-.02,.55),(.2,.54),(.13,.2),(-.03,.3))+pts(180,'mane',(-.05,.8),(-.1,.9),(-.12,.75),(.5,.15),(0,.85))+pts(180,'scale',(.3,.7),(.4,.55),(.1,.42),(-.05,.25),(.2,.04),(.05,.68),(.35,.05)))
-SPECS['myth_storm']=dict(pal=dict(scale=['#e6eef4','#9fb9cf','#ffffff'],mane=['#3f7fc0','#214a86','#a9dcff'],leg=['#c9d6e2','#8aa2bb','#ffffff'],gold=['#c9a14c','#8d6a28','#f3da94']),
- seeds=both('mane',(-.3,.93),(-.2,.92),(-.4,.8),(.35,.18),(.45,.1),(-.35,.88),(.3,.2),(.25,.17))+both('scale',(0,.65),(.25,.55),(0,.35),(-.2,.22),(.05,.09),(-.2,.6),(.1,.7),(-.1,.33),(.2,.62),(-.1,.13))+both('leg',(-.45,.5),(-.12,.47),(-.3,.18))+pts(0,'scale',(-.15,.84),(-.35,.68))+pts(0,'gold',(-.33,.61),(-.35,.55)))
-SPECS['wb_void_roc_lord']=dict(pal=dict(base=['#c8912f','#8a5517','#f7dc8e'],claw=['#3a3432','#211d1d','#7b716a']),
- seeds=pts(0,'claw',(-.17,.2),(.2,.25),(-.13,.25),(.24,.28))+pts(0,'base',(0,.5),(-.15,.5),(.15,.5),(0,.8),(.5,.7),(-.5,.7),(.15,.42),(-.18,.42))+pts(180,'base',(0,.5),(.5,.7),(-.5,.7)),
- fn=lambda p,n,cav,lab,c: ramp(ramp(c,(lab=='base')*ss(.35,.95,abs(p[:,0])),'#2b3a78',.9),(lab=='base')*ss(.1,.7,-p[:,2]),'#2b3a78',.8))
-def lava(p,n,cav,lab,c):
-    h=ss(.3,1.05,-(cav[:,1]*.6+cav[:,2]*.75)); c=ramp(c,h,'#ff7a1a',.95); return ramp(c,ss(.6,1.0,h),'#ffd05a',.8)
-SPECS['lava_golem']=dict(pal=dict(base=['#4a4140','#2d2828','#857a74']),fn=lava)
 SPECS['wb_tomb_corpse_king']=dict(pal=dict(hair=['#26232a','#17151a','#4c4654'],gold=['#c39a45','#806024','#f2d68c'],skin=['#93a08f','#6f7d70'],robe=['#2a2436','#17131f','#51465f'],panel=['#7d2030','#4f121d','#b9503f'],steel=['#8b939b','#5d656e','#dfe5ea'],cape=['#5b1626','#390c17','#8d3340']),
  seeds=pts(0,'hair',(-.09,.8),(.09,.8),(.05,.75),(-.05,.75))+pts(180,'hair',(0,.7),(.1,.6),(0,.85),(.15,.5),(-.1,.75))+pts(0,'gold',(0,.97),(.1,.92),(-.1,.92),(.03,.62),(.18,.72),(-.18,.73),(.02,.67))+pts(0,'skin',(.02,.88),(.02,.86),(.0,.9))+pts(0,'steel',(-.14,.98),(-.2,.9),(.21,.9),(-.17,.85),(.18,.84))+pts(0,'robe',(-.08,.45),(.12,.45),(-.12,.25),(.14,.25),(0,.12),(-.15,.1),(.15,.1))+pts(0,'panel',(.02,.45),(.02,.36),(.03,.27))+pts(0,'cape',(-.25,.4),(.25,.4),(-.22,.55),(.24,.55),(.28,.25),(-.25,.25))+pts(180,'cape',(0,.4),(-.1,.5),(0,.3),(-.25,.4),(.25,.35),(0,.12),(.1,.25)))
 SPECS['wb_celestial_arbiter']=dict(pal=dict(plume=['#b3262a','#741319','#e5664e'],banner=['#a5232b','#6b131b','#d8574a'],gold=['#cfa24a','#8b6525','#f8dd96'],steel=['#93a0ad','#5c6875','#e6edf3'],beard=['#e6e1d6','#aea695','#ffffff'],cloth=['#2c4a7a','#1a2d52','#5c86bd'],boot=['#2f2a2a','#1d1919','#5f5650']),
@@ -59,3 +41,28 @@ FACES=dict(
  qinglan_concept=dict(eyes=[(-.0267,.8913,.0086,.0022,0,-.0267),(.0151,.8916,.0090,.0021,0,.0151)],iris=.0024,tone='#3a2a22',brows=[[(-.0347,.9025),(-.023,.9005),(-.0122,.8972)],[(.0010,.8975),(.012,.9003),(.0205,.9028)]],bw=.0011,brow='#241d22',lips=(-.0070,.8555,.0118,.0024),lip='#b4685c'),
  oath_4=dict(eyes=[(-.0062,.8938,.0064,.0015,0,-.0058),(.0289,.8968,.0062,.0016,0,.0286)],iris=.0019,tone='#30221c',brows=[[(-.0118,.9050),(-.002,.9022),(.0082,.8996)],[(.0140,.9000),(.022,.9018),(.0315,.9040)]],bw=.0011,brow='#1d181b',lips=(.0142,.8628,.0092,.0024),lip='#9c5a4c'),
  wb_rogue_swordmaster=dict(eyes=[],iris=.002,tone='#30221c',brows=[[(.0020,.8465),(.012,.8430),(.0215,.8400)],[(.0330,.8393),(.041,.8408),(.0495,.8430)]],bw=.0014,brow='#5a504c',lips=(.0330,.8165,.0085,.0022),lip='#8f5a48'))
+from beasts import B,ramp as _r
+SPECS.update(B)
+def recolour(n,texture,fn=None,**pal): SPECS[n]['pal'].update(pal); SPECS[n]['texture']=texture; SPECS[n].update(dict(fn=fn) if fn else {})
+silk,metal,hide,strand=('silk',1),('metal',1),('leather',1),('fur',.8)
+# White and silver hanfu, black hair
+recolour('qinglan_concept',dict(robe=silk,inner=silk,skirt=silk,sash=silk,trim=silk,hair=strand,gold=metal,boot=hide),
+ lambda p,n,cav,lab,c: _r(c,(lab=='skirt')*ss(.42,.1,p[:,1]),'#9fb4c8',.7),
+ hair=['#141318','#0d0c10','#34323a'],gold=['#b4bac2','#7b828c','#f1f4f7'],robe=['#eceef0','#cfd6dc','#ffffff'],inner=['#f6f6f4','#dadfe3','#ffffff'],trim=['#8d9fb4','#66788f','#c3cfdb'],sash=['#5d7088','#44546a','#93a5ba'],skirt=['#e3e8ec','#c0cbd5','#fbfcfd'],pouch=['#aeb9c5','#7f8c9b','#dde4ea'],boot=['#4a5260','#353b47','#76808f'])
+# Midnight blue and silver, black leather
+recolour('oath_4',dict(robe=silk,skirt=silk,wrap=silk,leather=hide,belt=hide,boot=hide,hair=strand,steel=('metal',.7)),
+ hair=['#131216','#0c0b0e','#333038'],leather=['#25252a','#161619','#54545c'],robe=['#1d2c52','#121c38','#47619a'],belt=['#1f1f24','#131317','#5a5c66'],skirt=['#1a2747','#101a33','#41598c'],steel=['#b4bbc3','#868e97','#f2f5f8'],grip=['#a4abb4','#6a727c','#e9edf2'],boot=['#1f1e22','#141316','#4a4850'],wrap=['#8a93a3','#5f6878','#c9d0da'])
+# Matte black silk, gunmetal, muted crimson, antique silver
+recolour('wb_shadow_sword_lord',dict(robe=silk,cape=silk,hair=strand,fur=('fur',1.3),gold=metal,bracer=metal,boot=hide,mask=metal),
+ mask=['#3a3c42','#232429','#7b7f88'],robe=['#1a191d','#0f0e11','#3f3d45'],cape=['#4e1519','#2e0b0f','#7c3233'],gold=['#8f949a','#5a5f66','#d5dade'],bracer=['#383b41','#212328','#7a7f88'],boot=['#17161a','#0e0d10','#3f3d45'])
+recolour('wb_rogue_swordmaster',dict(robe=silk,sash=silk,skirt=silk,pants=silk,wrap=silk,hair=('fur',1),straw=('ridge',1.4),steel=metal,boot=hide,gourd=('leather',.5)))
+# Pearl armour, imperial gold, navy
+recolour('wb_celestial_arbiter',dict(plume=('fur',1),banner=silk,gold=metal,steel=metal,beard=('fur',1),cloth=silk,boot=hide),
+ plume=['#22345f','#141f3d','#4f6a9f'],banner=['#1d2c54','#111b36','#47619a'],gold=['#c39a48','#845f26','#f3d890'],steel=['#dcd9d2','#b3aea4','#ffffff'],cloth=['#1b2a50','#101a34','#435c92'])
+recolour('wb_tomb_corpse_king',dict(hair=strand,gold=metal,robe=silk,panel=silk,cape=silk,steel=metal))
+
+SPECS['oath_4']['tone']=dict(robe=(.88,.68),skirt=(.88,.68)); SPECS['phantom_guardian']['tone']=dict(stele=(.8,1),mane=(.9,.9))
+SPECS['myth_mirror']['tone']=dict(skirt=(1.02,.55),boot=(.8,.6),tag=(1,.7),skin=(.95,.8))
+SPECS['qinglan_concept']['keep']=dict(jade=((-.07,.55,.075),.036,'skirt'))
+SPECS['qinglan_concept']['tone']=dict(sash=(.85,.75),boot=(.8,.7),trim=(.95,.7))
+SPECS['wb_crimson_construct']['tone']=dict(armor=(.58,1.05),cloth=(.75,1),banner=(.75,1)); SPECS['wb_thunder_dragon_saint']['tone']=dict(scale=(.82,.82))

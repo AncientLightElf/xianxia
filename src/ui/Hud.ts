@@ -90,8 +90,9 @@ export class Hud {
     $('#name').textContent = name;
   }
 
-  setMountReady(): void {
-    this.mountReady = true;
+  setMountReady(ready: boolean): void {
+    if (this.mountReady === ready) return;
+    this.mountReady = ready;
     this.last = '';
   }
 

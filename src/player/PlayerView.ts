@@ -1,4 +1,4 @@
-import { AnimationMixer, Group, LoopOnce, Mesh, Skeleton, SkinnedMesh, type AnimationAction, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
+import { AnimationMixer, Group, LoopOnce, Mesh, Quaternion, Skeleton, SkinnedMesh, Vector3, type AnimationAction, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { damp, wrapAngle } from '../shared/math';
 import { GAITS, TECHNIQUES, type CharacterState } from '../shared/motor';
@@ -7,13 +7,17 @@ import { NO_REFLECT_LAYER } from '../world/Water';
 import type { Body } from './bodies';
 import { createPlayerClips, ONE_SHOTS, type ClipName } from './clips';
 import { createSword } from './sword';
-import type { HorseView } from './HorseView';
+import { createStaff } from './staff';
+import type { Steed } from './Steed';
 
 /** Fast techniques override the arms almost completely while legs keep their gait. */
 const TECHNIQUE_WEIGHT = 9;
 const SHEATHE_AFTER = 1.1;
+const STAFF_HEIGHT = 0.8;
+const UPRIGHT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
+const FORWARD = new Quaternion();
 
-const GAIT_CLIPS: readonly ClipName[] = ['idle', 'walk', 'run', 'jump', 'fall', 'swim', 'ride', 'meditate', 'fly', 'salute'];
+const GAIT_CLIPS: readonly ClipName[] = ['idle', 'walk', 'run', 'jump', 'fall', 'swim', 'ride', 'meditate', 'fly', 'perch', 'salute'];
 
 /** Presents a CharacterState. Holds no gameplay logic, so remote players can reuse it with network snapshots. */
 export class PlayerView {
@@ -28,9 +32,10 @@ export class PlayerView {
   private pitch = 0;
   private drawn = 0;
   private lastAct = 0;
-  /** The blade ridden in flight and the same blade in the hand. */
-  private readonly mountSword: Object3D;
-  private readonly handSword: Object3D;
+  /** The sword or staff ridden in flight, and its twin in the hand. */
+  private readonly vessel: Object3D;
+  private readonly held: Object3D;
+  private readonly turn = new Quaternion();
 
   /** With `proxy`, a lighter copy on the same skeleton stands in for shadows and reflections. */
   constructor(gltf: GLTF, environment: Texture, private readonly body: Body, proxy: GLTF | null = null) {
@@ -56,14 +61,19 @@ export class PlayerView {
       };
     });
     if (proxy) this.attachProxy(proxy, environment);
-    this.mountSword = createSword(environment);
-    this.mountSword.scale.set(2.3, 2, 2.15);
-    this.mountSword.position.set(0, -0.05, -1.15);
-    this.root.add(this.mountSword);
-    this.handSword = createSword(environment);
-    this.handSword.rotation.set(0.32, 0, Math.PI / 2);
-    (this.model.getObjectByName('rightHand') ?? this.model).add(this.handSword);
-    this.mountSword.visible = this.handSword.visible = false;
+    const create = body.staff ? createStaff : createSword;
+    this.vessel = create(environment);
+    if (body.staff) this.vessel.position.set(0, STAFF_HEIGHT, 0.12);
+    else {
+      this.vessel.scale.set(2.3, 2, 2.15);
+      this.vessel.position.set(0, -0.05, -1.15);
+    }
+    this.root.add(this.vessel);
+    this.held = create(environment);
+    if (body.staff) this.held.position.set(-0.01, -0.09, 0.03);
+    else this.held.rotation.set(0.32, 0, Math.PI / 2);
+    (this.model.getObjectByName('rightHand') ?? this.model).add(this.held);
+    this.vessel.visible = this.held.visible = false;
     this.mixer = new AnimationMixer(this.model);
     const clips = createPlayerClips(this.model);
     this.actions = {} as Record<ClipName, AnimationAction>;
@@ -104,15 +114,16 @@ export class PlayerView {
     });
   }
 
-  update(s: CharacterState, dt: number, horse: HorseView | null): void {
+  /** `steed` is whatever carries the cultivator right now, if anything does. */
+  update(s: CharacterState, dt: number, steed: Steed | null): void {
     const speed = Math.hypot(s.vx, s.vz);
     const foot = GAITS.foot;
     this.airborne = s.grounded || s.swimming ? 0 : this.airborne + dt;
 
     const target: Partial<Record<ClipName, number>> = {};
     const flying = s.stance === 'flying';
-    if (flying) target.fly = 1;
-    else if (s.stance === 'mounted') target.ride = 1;
+    if (s.stance === 'mounted' || (flying && steed)) target.ride = 1;
+    else if (flying) target[this.body.staff ? 'perch' : 'fly'] = 1;
     else if (s.stance === 'meditating') target.meditate = 1;
     else if (s.swimming) target.swim = 1;
     else if (this.airborne > 0.09) {
@@ -160,13 +171,25 @@ export class PlayerView {
     this.lean = damp(this.lean, s.grounded || flying ? Math.max(-bank, Math.min(bank, -turn * speed * (flying ? 0.014 : 0.0045))) : 0, flying ? 4 : 7, dt);
     this.pitch = damp(this.pitch, flying ? Math.min(0.16, speed * 0.006) - s.vy * 0.022 : 0, 5, dt);
     this.drawn = s.act === 'strike' || s.act === 'wave' ? SHEATHE_AFTER : this.drawn - dt;
-    this.mountSword.visible = flying;
-    this.handSword.visible = this.drawn > 0 && !flying && !this.body.armed;
+    this.vessel.visible = flying && !steed;
+    this.held.visible = this.body.staff ? !this.vessel.visible && s.stance !== 'meditating' && !s.swimming : this.drawn > 0 && !this.vessel.visible && !this.body.armed;
 
     this.root.position.set(s.x, s.y, s.z);
     this.root.rotation.set(this.pitch, s.yaw, this.lean, 'YXZ');
-    if (s.stance === 'mounted' && horse) horse.seat(this.model);
-    else this.model.position.set(0, s.swimming ? -0.12 : 0, 0);
+    if (steed) {
+      if (flying) steed.root.rotation.copy(this.root.rotation);
+      steed.seat(this.model);
+    } else this.model.position.set(0, s.swimming ? -0.12 : 0, 0);
+    if (this.body.staff && this.held.visible) this.plantStaff();
+  }
+
+  /** Keeps the walking staff upright whatever the arm does, and lets it swing with techniques. */
+  private plantStaff(): void {
+    const hand = this.held.parent!;
+    this.root.updateMatrixWorld(true);
+    hand.getWorldQuaternion(this.turn).invert();
+    this.turn.multiply(this.root.quaternion).multiply(UPRIGHT);
+    this.held.quaternion.slerp(this.drawn > 0 ? FORWARD : this.turn, this.drawn > 0 ? 0.35 : 1);
   }
 
   dispose(): void {

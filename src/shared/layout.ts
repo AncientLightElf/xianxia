@@ -8,6 +8,9 @@ export interface Peak { x: number; z: number; r: number; h: number }
 export const CREATURES = {
   frostWolf: { level: 48, flying: false }, cloudLion: { level: 36, flying: false }, valleySpirit: { level: 18, flying: false }, steleTortoise: { level: 30, flying: false },
   lavaGolem: { level: 62, flying: false }, tombKing: { level: 70, flying: false }, celestialArbiter: { level: 80, flying: false },
+  mountainApe: { level: 55, flying: false }, kilnTitan: { level: 66, flying: false }, furnaceWarden: { level: 72, flying: false }, oathGuardian: { level: 58, flying: false },
+  jadeMonitor: { level: 40, flying: false }, rootFiend: { level: 44, flying: false }, briarMatriarch: { level: 78, flying: false }, crimsonConstruct: { level: 74, flying: false }, skyBeast: { level: 60, flying: false }, thunderSaint: { level: 95, flying: false },
+  frostPup: { level: 6, flying: false }, spiritCrane: { level: 8, flying: false }, flameLizard: { level: 10, flying: false }, talismanGolem: { level: 12, flying: false },
   flameDragon: { level: 88, flying: true }, stormDragon: { level: 92, flying: true }, voidRoc: { level: 75, flying: true },
 } as const;
 export type CreatureId = keyof typeof CREATURES;
@@ -149,6 +152,8 @@ const VALLEY: readonly Structure[] = [
   creature('cloudLion', 38, -110, 0.5, 3.4, 4),
   creature('valleySpirit', -174, 27, 0.9, 3.2, 3),
   creature('stormDragon', 150, -170, -0.7, 42, 0, 134),
+  creature('frostPup', -57, 101, 2.4, 1.1, 1), creature('spiritCrane', 129, 28, -2.2, 1.7, 0.8),
+  creature('flameLizard', 34, -112, -0.3, 1, 1.2), creature('talismanGolem', -5, -109, 0.3, 2.1, 1.3),
   at('boat', 10, 8, 0.7, 2, 6.4, 0, 0),
   at('boat', -28.5, 71, 0.12, 2, 6.4, 0, 0),
   ...([[-1, 107], [-90, 104], [-156, 40], [-124, -62], [66, -104], [150, -30], [143, 12], [102, 128], [1, -108], [29, -108], [1, -133], [29, -133], [138, -150], [168, -150]] as const)
@@ -185,6 +190,7 @@ const langya: Site = {
   pad: { x: LANGYA.x, z: LANGYA.z, r: 70, h: LANGYA.h, falloff: 60 },
   structures: [
     at('langya', LANGYA.x, LANGYA.z, Math.PI, 64, 112, 0), creature('celestialArbiter', LANGYA.x + 11, LANGYA.z - 9, Math.PI, 4.6, 2.6),
+    creature('oathGuardian', LANGYA.x - 12, LANGYA.z - 54, Math.PI, 3.4, 2),
     ...lanterns(LANGYA.x, LANGYA.z, [[-8, -62], [8, -62]]),
   ],
 };
@@ -197,13 +203,13 @@ const inhabited = (site: Site, ...residents: Structure[]): Site => ({ ...site, s
 
 export const SITES: readonly Site[] = [
   langya,
-  settlement(1560, 1310, 3),
-  inhabited(settlement(300, -2600, 60), creature('frostWolf', 323, -2578, -0.7, 4.2, 6)),
-  inhabited(settlement(-600, 3000, 40), creature('cloudLion', -622, 3021, 0.7, 3.8, 4.4)),
-  inhabited(settlement(3900, 616, 40), creature('voidRoc', 3900, 590, 0.4, 13, 0, 78)),
-  inhabited(temple(-2100, -1400, 78), creature('lavaGolem', -2080, -1382, 0.4, 7, 5.6), creature('flameDragon', -2100, -1400, 0.3, 36, 0, 132)),
-  inhabited(temple(3400, -1800, 16), creature('valleySpirit', 3420, -1782, 0.5, 4, 3.6), creature('stormDragon', 3400, -1800, 0.2, 32, 0, 70)),
-  inhabited(shrine(-2800, 900, 36), creature('tombKing', -2789, 893, -0.4, 4.4, 2.6)),
+  inhabited(settlement(1560, 1310, 3), creature('mountainApe', 1583, 1332, -0.7, 4.4, 4)),
+  inhabited(settlement(300, -2600, 60), creature('frostWolf', 323, -2578, -0.7, 4.2, 6), creature('skyBeast', 274, -2590, 0.6, 3, 4.4)),
+  inhabited(settlement(-600, 3000, 40), creature('cloudLion', -622, 3021, 0.7, 3.8, 4.4), creature('jadeMonitor', -574, 3022, -0.7, 2.6, 4.6)),
+  inhabited(settlement(3900, 616, 40), creature('voidRoc', 3900, 590, 0.4, 13, 0, 78), creature('crimsonConstruct', 3924, 640, -0.7, 4.8, 3)),
+  inhabited(temple(-2100, -1400, 78), creature('lavaGolem', -2080, -1382, 0.4, 7, 5.6), creature('kilnTitan', -2121, -1383, -0.4, 5.6, 5), creature('furnaceWarden', -2118, -1414, -0.9, 5, 4), creature('flameDragon', -2100, -1400, 0.3, 36, 0, 132)),
+  inhabited(temple(3400, -1800, 16), creature('valleySpirit', 3420, -1782, 0.5, 4, 3.6), creature('briarMatriarch', 3379, -1783, -0.4, 6.4, 4.4), creature('thunderSaint', 3421, -1812, 0.9, 6.2, 4.6), creature('stormDragon', 3400, -1800, 0.2, 32, 0, 70)),
+  inhabited(shrine(-2800, 900, 36), creature('tombKing', -2789, 893, -0.4, 4.4, 2.6), creature('rootFiend', -2811, 893, 0.4, 5, 4)),
 ];
 
 /** Floating immortal isles, reachable by sword: x, z, elevation of the meadow on top, radius. */

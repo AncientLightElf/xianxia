@@ -1,5 +1,6 @@
 import { createRecord, MAX_CHARACTERS, NAME_LENGTH, type CharacterRecord, type Roster } from '../persistence/CharacterStore';
 import { BODIES, bodyOf } from '../player/bodies';
+import { nameOf } from '../player/mounts';
 import { cultivationOf } from '../shared/cultivation';
 import { toggleFullscreen } from './Hud';
 import { t } from './i18n';
@@ -107,7 +108,9 @@ export class Lobby {
   private pickBody(id: string): void {
     this.body = id;
     for (const b of $('bodies').children) b.setAttribute('aria-pressed', String((b as HTMLButtonElement).value === id));
-    $('body-name').textContent = bodyOf(id).name;
+    const { name, travel } = bodyOf(id);
+    $('body-name').textContent = name;
+    $('body-travel').textContent = [...new Set([travel.ground, travel.air])].map(nameOf).join(' · ');
     this.handlers.previewBody(id);
   }
 

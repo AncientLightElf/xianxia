@@ -15,6 +15,11 @@ const DIR = process.env.CLAY_OUT;
 const MODELS = {
   qinglan_concept: ['hero-azure', 2048, 1024], oath_4: ['hero-crimson', 2048, 1024], wb_shadow_sword_lord: ['hero-shadow', 2048, 1024], wb_rogue_swordmaster: ['hero-wanderer', 2048, 1024],
   wb_frost_wolf_king: ['frost-wolf', 1024, 512], cloud_boss: ['cloud-lion', 1024, 512], valley_spirit: ['valley-spirit', 1024, 512], phantom_guardian: ['stele-tortoise', 1024, 512],
+  myth_mirror: ['hero-mirror', 2048, 1024], sky_beast: ['sky-beast', 1024, 512],
+  myth_ape: ['mountain-ape', 1024, 512], myth_kiln: ['kiln-titan', 1024, 512], wb_furnace_warden: ['furnace-warden', 1024, 512], oath_5: ['oath-guardian', 1024, 512],
+  jade_monitor: ['jade-monitor', 1024, 512], root_fiend: ['root-fiend', 1024, 512], wb_briar_matriarch: ['briar-matriarch', 1024, 512], wb_crimson_construct: ['crimson-construct', 1024, 512],
+  wb_thunder_dragon_saint: ['thunder-saint', 1024, 512], pet_frost_wolf: ['frost-pup', 1024, 512], pet_spirit_crane: ['spirit-crane', 1024, 512],
+  pet_flame_lizard: ['flame-lizard', 1024, 512], pet_talisman_golem: ['talisman-golem', 1024, 512],
   wb_magma_drake_lord: ['flame-dragon', 1024, 512], myth_storm: ['storm-dragon', 1024, 512], wb_void_roc_lord: ['void-roc', 1024, 512], lava_golem: ['lava-golem', 1024, 512],
   wb_tomb_corpse_king: ['tomb-king', 1024, 512], wb_celestial_arbiter: ['celestial-arbiter', 1024, 512],
 };
@@ -29,10 +34,13 @@ async function pack(file, [name, colourSize, normalSize]) {
   const texture = async (suffix, size, options, grade = (image) => image) =>
     doc.createTexture(suffix).setMimeType('image/webp').setImage(await grade(sharp(await read(`${file}_${suffix}.png`)).removeAlpha().resize(size, size)).webp(options).toBuffer());
 
+  // One packed map: ambient occlusion in red, roughness in green, metalness in blue.
+  const surface = await texture('m', 512, { quality: 66, effort: 6 });
   const material = doc.createMaterial(name).setDoubleSided(true).setRoughnessFactor(1).setMetallicFactor(1)
-    .setBaseColorTexture(await texture('c', colourSize, { quality: colourSize > 1024 ? 80 : 66, effort: 6 }, (image) => image.modulate({ brightness: 0.8, saturation: 1.12 })))
+    .setBaseColorTexture(await texture('c', colourSize, { quality: colourSize > 1024 ? 80 : 60, effort: 6 }, (image) => image.modulate({ brightness: 0.83 })))
     .setNormalTexture(await texture('n', normalSize, { quality: 62, effort: 6 }))
-    .setMetallicRoughnessTexture(await texture('m', 256, { quality: 70, effort: 6 }));
+    .setMetallicRoughnessTexture(surface).setOcclusionTexture(surface);
+  if (await read(`${file}_e.png`).then(() => true, () => false)) material.setEmissiveTexture(await texture('e', normalSize, { quality: 70, effort: 6 })).setEmissiveFactor([1, 1, 1]);
   const prim = doc.createPrimitive().setMaterial(material)
     .setIndices(attribute('SCALAR', new Uint32Array(part.f)))
     .setAttribute('POSITION', attribute('VEC3', new Float32Array(part.p)))

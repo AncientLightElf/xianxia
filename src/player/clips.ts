@@ -13,7 +13,7 @@ const BONES = [
 ] as const;
 type BoneName = (typeof BONES)[number];
 
-export type ClipName = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'swim' | 'ride' | 'meditate' | 'fly' | 'strike' | 'wave' | 'salute';
+export type ClipName = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'swim' | 'ride' | 'meditate' | 'fly' | 'perch' | 'strike' | 'wave' | 'salute';
 /** Techniques that play once; strike and wave leave the legs to the gait underneath. */
 export const ONE_SHOTS = ['strike', 'wave', 'salute'] as const satisfies readonly ClipName[];
 
@@ -149,6 +149,22 @@ const POSES: Record<ClipName, { duration: number; keys: number; at: (t: number) 
           hips: [0.05, 0.34], spine: [0.02, -0.12], chest: [-0.05 + 0.012 * b, -0.12], head: [-0.03, -0.1],
           leftUpperLeg: [-0.3, 0, 0.05], leftLowerLeg: [0.34 + 0.03 * b], leftFoot: [-0.04], rightUpperLeg: [0.12, 0, -0.07], rightLowerLeg: [0.22 + 0.03 * b], rightFoot: [-0.1],
           rightUpperArm: [-0.72 + 0.03 * b, 0, -0.1], rightLowerArm: [-1.45, 0, 0.32], leftUpperArm: [0.62, 0, 0.2], leftLowerArm: [-0.62, 0, -0.75],
+        },
+      };
+    },
+  },
+  // Side-saddle on a staff that points along +Z: hips turned to the left, shoulders and gaze back to the front.
+  perch: {
+    duration: 4, keys: 14,
+    at: (t) => {
+      const b = Math.sin(t * TAU);
+      const w = Math.sin(t * TAU + 1.4);
+      return {
+        lift: -0.27 + 0.012 * b,
+        bones: {
+          hips: [-0.06, 1.12, 0], spine: [0.05, -0.3], chest: [0.02 + 0.012 * b, -0.32], upperChest: [0, -0.16], neck: [0, -0.16], head: [0.02, -0.2 + 0.03 * w],
+          leftUpperLeg: [-1.36, 0, 0.1], leftLowerLeg: [1.2 + 0.05 * b], leftFoot: [0.34], rightUpperLeg: [-1.46, 0, 0.02], rightLowerLeg: [1.42 + 0.05 * w], rightFoot: [0.38],
+          rightUpperArm: [-0.34, 0, -0.42], rightLowerArm: [-0.34, 0, 0.1], leftUpperArm: [0.34, 0, 0.3], leftLowerArm: [-0.4],
         },
       };
     },

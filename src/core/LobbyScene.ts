@@ -2,9 +2,10 @@ import {
   AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, ConeGeometry, DirectionalLight, Euler, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial,
   PerspectiveCamera, Points, Scene, ShaderMaterial, SphereGeometry, Vector3, type FogExp2, type Material, type Object3D, type Texture,
 } from 'three';
-import type { HorseView } from '../player/HorseView';
 import type { PlayerView } from '../player/PlayerView';
+import type { Stable } from '../player/Stable';
 import { mulberry32 } from '../shared/math';
+import { STEEDS } from '../player/mounts';
 import { createCharacter, type CharacterState } from '../shared/motor';
 import { Builder, MAT } from '../world/architecture/Builder';
 import { RECIPES } from '../world/architecture/structures';
@@ -12,7 +13,8 @@ import { mood, sharedUniforms } from '../world/atmosphere';
 import { createFlyer, type Flyer } from '../world/Scenery';
 import { NO_REFLECT_LAYER } from '../world/Water';
 
-const MOUNT_AT = new Vector3(1.75, 0, -0.55);
+const MOUNT_AT = new Vector3(1.9, 0, -0.9);
+const HOVER_AT = new Vector3(-3.1, 2.1, -5.2);
 
 /** Character selection stage: a stone terrace adrift among immortal isles in a starlit void. */
 export class LobbyScene {
@@ -22,7 +24,7 @@ export class LobbyScene {
   private readonly pose: CharacterState = { ...createCharacter(), x: 0, y: 0, z: 0, yaw: 0.12 };
   private dragon: Flyer | null = null;
   private readonly drifting: { object: Object3D; y: number; phase: number }[] = [];
-  private horse: HorseView | null = null;
+  private stable: Stable | null = null;
   private time = 0;
 
   constructor(noise: Texture, architecture: Material, fog: FogExp2) {
@@ -63,15 +65,16 @@ export class LobbyScene {
     this.scene.add(this.dragon.object);
   }
 
-  /** Takes over the hero and the horse while the lobby is showing. */
-  adopt(hero: PlayerView, horse: HorseView | null): void {
+  /** Takes over the hero and the steeds while the lobby is showing. */
+  adopt(hero: PlayerView, stable: Stable): void {
     this.scene.add(hero.root);
-    this.horse = horse;
-    if (!horse) return;
-    this.scene.add(horse.root);
-    horse.root.visible = true;
-    horse.root.position.copy(MOUNT_AT);
-    horse.root.rotation.set(0, -0.62, 0);
+    this.stable = stable;
+    const { ground, air } = stable;
+    for (const steed of stable.all) this.scene.add(steed.root);
+    ground?.exhibit(MOUNT_AT, -0.62, false);
+    if (air && air !== ground) air.exhibit(HOVER_AT, 0.75, true);
+    // The backdrop dragon steps aside for the same kind of steed.
+    if (this.dragon) this.dragon.object.visible = air?.spec !== STEEDS.wraith;
   }
 
   turn(radians: number): void {
@@ -91,7 +94,7 @@ export class LobbyScene {
     this.time += dt;
     sharedUniforms.uTime.value = this.time;
     hero.update(this.pose, dt, null);
-    this.horse?.update(this.pose, dt, () => 0);
+    for (const steed of this.stable?.all ?? []) steed.display(dt);
     for (const d of this.drifting) d.object.position.y = d.y + Math.sin(this.time * 0.35 + d.phase) * 0.4;
     if (!this.dragon) return;
     const { object, centre } = this.dragon;

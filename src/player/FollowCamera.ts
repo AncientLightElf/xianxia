@@ -4,6 +4,7 @@ import type { CollisionWorld } from '../shared/collision';
 import { WATER_LEVEL } from '../shared/config';
 import { clamp, damp, wrapAngle } from '../shared/math';
 import type { CharacterState } from '../shared/motor';
+import type { SteedSpec } from './mounts';
 
 const MIN_PITCH = -0.42;
 const MAX_PITCH = 1.25;
@@ -33,7 +34,7 @@ export class FollowCamera {
     this.camera.updateProjectionMatrix();
   }
 
-  update(input: InputFrame, s: CharacterState, world: CollisionWorld, dt: number): void {
+  update(input: InputFrame, s: CharacterState, world: CollisionWorld, dt: number, steed?: SteedSpec): void {
     this.yaw = wrapAngle(this.yaw - input.lookX);
     this.pitch = clamp(this.pitch + input.lookY, MIN_PITCH, MAX_PITCH);
     this.zoom = clamp(this.zoom * Math.exp(input.zoom), 2.2, 11);
@@ -45,8 +46,7 @@ export class FollowCamera {
       if (Math.abs(delta) < 2.3) this.yaw = wrapAngle(this.yaw + delta * Math.min(1, dt * 0.9));
     }
 
-    const mounted = s.stance === 'mounted';
-    const eye = mounted ? 2.45 : s.stance === 'meditating' ? 0.95 : s.swimming ? 1.35 : 1.55;
+    const eye = steed ? steed.eye : s.stance === 'meditating' ? 0.95 : s.swimming ? 1.35 : 1.55;
     if (Number.isNaN(this.pivot.x) || this.pivot.distanceToSquared(this.dir.set(s.x, s.y + eye, s.z)) > 100) this.pivot.set(s.x, s.y + eye, s.z);
     this.pivot.x = damp(this.pivot.x, s.x, 24, dt);
     this.pivot.z = damp(this.pivot.z, s.z, 24, dt);
@@ -54,7 +54,7 @@ export class FollowCamera {
 
     const cp = Math.cos(this.pitch);
     this.dir.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
-    const wanted = this.zoom * (mounted ? 1.3 : s.stance === 'flying' ? 1.45 : 1);
+    const wanted = this.zoom * (steed ? steed.room : s.stance === 'flying' ? 1.45 : 1);
     const free = world.raycast(this.pivot.x, this.pivot.y, this.pivot.z, this.dir.x, this.dir.y, this.dir.z, wanted, CLEARANCE);
     // Pull in at once so walls never cross the lens, ease back out.
     this.distance = free < this.distance ? Math.max(0.6, free) : damp(this.distance, Math.max(0.6, free), 5, dt);

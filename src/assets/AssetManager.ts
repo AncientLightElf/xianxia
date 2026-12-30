@@ -4,11 +4,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 /** Approximate transfer sizes in KB, used to weight the loading bar. */
 const MANIFEST = {
-  'player.glb': 516, 'player-hd.glb': 1318, 'terrain-detail.webp': 93, 'noise.webp': 12, 'water-normal.webp': 15, 'architecture.webp': 74,
+  'player.glb': 516, 'player-hd.glb': 1318, 'terrain-detail.webp': 93, 'noise.webp': 11, 'water-normal.webp': 15, 'architecture.webp': 74,
   'trees.glb': 418, 'horse.glb': 334, 'golem.glb': 33, 'crane.glb': 38, 'dragon.glb': 104,
-  'hero-azure.glb': 1014, 'hero-crimson.glb': 1400, 'hero-shadow.glb': 1603, 'hero-wanderer.glb': 1713, 'hall.glb': 1306, 'langya.glb': 1238,
-  'frost-wolf.glb': 617, 'cloud-lion.glb': 473, 'valley-spirit.glb': 502, 'stele-tortoise.glb': 483, 'lava-golem.glb': 362, 'tomb-king.glb': 453,
-  'celestial-arbiter.glb': 500, 'flame-dragon.glb': 557, 'storm-dragon.glb': 516, 'void-roc.glb': 537,
+  'hero-azure.glb': 799, 'hero-crimson.glb': 1033, 'hero-shadow.glb': 1235, 'hero-wanderer.glb': 1286, 'hall.glb': 1306, 'langya.glb': 1238,
+  'frost-wolf.glb': 714, 'cloud-lion.glb': 674, 'valley-spirit.glb': 687, 'stele-tortoise.glb': 493, 'lava-golem.glb': 396, 'tomb-king.glb': 595,
+  'celestial-arbiter.glb': 564, 'flame-dragon.glb': 573, 'storm-dragon.glb': 577, 'void-roc.glb': 575,
+  'hero-mirror.glb': 1282, 'sky-beast.glb': 613, 'mountain-ape.glb': 673, 'kiln-titan.glb': 476, 'furnace-warden.glb': 622, 'oath-guardian.glb': 605, 'jade-monitor.glb': 384,
+  'root-fiend.glb': 565, 'briar-matriarch.glb': 682, 'crimson-construct.glb': 551, 'thunder-saint.glb': 588, 'frost-pup.glb': 603, 'spirit-crane.glb': 335, 'flame-lizard.glb': 394, 'talisman-golem.glb': 470,
 } as const;
 export type AssetName = keyof typeof MANIFEST;
 

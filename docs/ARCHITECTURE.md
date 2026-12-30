@@ -24,14 +24,16 @@ Pedalaman didominasi dataran tinggi: `HIGHLAND` di `terrain.ts` mengatur tinggi 
 
 ## Kultivasi dan gerak
 
-- `shared/motor.ts` menangani jalan, renang, kuda, terbang, dash, dan jurus dalam satu simulasi. Jurus hanya mengubah state (`act`, cooldown); gambarnya dibuat `TechniqueEffects`.
+- `shared/motor.ts` menangani jalan, renang, tunggangan, terbang, dash, dan jurus dalam satu simulasi. Jurus hanya mengubah state (`act`, cooldown); gambarnya dibuat `TechniqueEffects`.
 - `shared/cultivation.ts` memetakan Qi ke level dan realm. Meditasi memberi Qi, lebih banyak di tempat tinggi. Level memengaruhi kecepatan terbang dan stamina.
 
 ## Lobi
 
 `Monuments` memuat makhluk, Grand Hall, dan Langya Pavilion saat pemain mendekat (250–900 m tergantung ukuran) dan membuangnya lagi setelah jauh. Kolisi Langya memakai grid ketinggian 0,5 m di `langyaField.ts`, jadi tangganya bisa dinaiki tanpa memuat model.
 
-`LobbyScene` adalah scene terpisah yang meminjam hero dan kuda dari dunia, dengan susunan lampu yang sama supaya shader tidak dikompilasi dua kali. Selama lobi tampil, tile di sekitar karakter terpilih sudah dimuat.
+Tunggangan tiap karakter ditentukan `travel` di `player/bodies.ts` (darat dan udara) dan daftar `player/mounts.ts`. `Stable` memuat hanya tunggangan karakter aktif dan membuang yang lama. `BeastView` menggerakkan rangka makhluk secara prosedural (langkah, napas, ekor, sayap); `HorseView` memakai klip, `WyvernView` memakai shader. Pedang dan tongkat terbang digambar `PlayerView`.
+
+`LobbyScene` adalah scene terpisah yang meminjam hero dan tunggangannya dari dunia, dengan susunan lampu yang sama supaya shader tidak dikompilasi dua kali. Selama lobi tampil, tile di sekitar karakter terpilih sudah dimuat.
 
 ## Tier kualitas
 

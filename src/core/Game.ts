@@ -7,10 +7,10 @@ import { InputManager } from '../input/InputManager';
 import { LocalCharacterStore, type CharacterStore, type Roster } from '../persistence/CharacterStore';
 import { saveSettings, type Settings } from '../persistence/settings';
 import { FollowCamera } from '../player/FollowCamera';
-import { HorseView } from '../player/HorseView';
 import { LocalPlayer } from '../player/LocalPlayer';
 import { BODIES, bodyOf, type Body } from '../player/bodies';
 import { PlayerView } from '../player/PlayerView';
+import { Stable } from '../player/Stable';
 import { TechniqueEffects } from '../player/TechniqueEffects';
 import { CollisionWorld } from '../shared/collision';
 import { tileKey, tileOf } from '../shared/config';
@@ -82,7 +82,7 @@ export class Game {
   private readonly blob: Mesh;
   private readonly lookDir = new Vector3();
   private world: World | null = null;
-  private horse: HorseView | null = null;
+  private stable!: Stable;
   private lastFrame = 0;
   private environment: Texture | null = null;
   private frames = 0;
@@ -170,6 +170,11 @@ export class Game {
     const scenery = new Scenery(noise);
     const environment = (this.environment = sky.bakeEnvironment(this.renderer));
     const monuments = new Monuments(environment, architecture, async (name) => (await this.assets.model(name, 1)).scene, (o) => this.renderer.compileAsync(o, this.world!.camera.camera, this.scene));
+    this.stable = new Stable(environment, (name) => this.assets.model(name, 7), (o) => this.renderer.compileAsync(o, this.world!.camera.camera, this.scene), (steed) => {
+      if (this.mode === 'lobby') this.world!.stage.adopt(this.world!.view, this.stable);
+      else this.scene.add(steed.root);
+      this.quality.settle(2);
+    });
     const streamer = new TileStreamer(collision, [maps, terrain, vegetation, architecture, monuments]);
     const view = new PlayerView(hero, environment, body);
     this.roster = roster;
@@ -195,7 +200,7 @@ export class Game {
 
     streamer.radius = this.quality.preset.viewDistance;
     this.selectCharacter();
-    stage.adopt(view, null);
+    stage.adopt(view, this.stable);
     stage.update(view, 1 / 60);
     await this.renderer.compileAsync(stage.scene, stage.camera);
     this.render();
@@ -243,10 +248,8 @@ export class Game {
     await this.dressing;
     settleOnGround(w.player.state, w.collision);
     this.scene.add(w.view.root);
-    if (this.horse) {
-      this.scene.add(this.horse.root);
-      this.horse.root.visible = false;
-    }
+    for (const steed of this.stable.all) this.scene.add(steed.root);
+    this.stable.hide();
     w.camera = new FollowCamera(w.player.state.yaw);
     w.camera.camera.layers.enable(NO_REFLECT_LAYER);
     w.camera.resize(this.canvas.clientWidth, this.canvas.clientHeight);
@@ -273,7 +276,7 @@ export class Game {
     this.input.enabled = false;
     this.hud.show(false);
     this.mode = 'lobby';
-    w.stage.adopt(w.view, this.horse);
+    w.stage.adopt(w.view, this.stable);
     this.selectCharacter();
     this.lobby.show(true);
     this.resize();
@@ -324,13 +327,7 @@ export class Game {
       this.quality.settle(2);
     });
     if (this.quality.preset.heroHd && this.body.detailed) tasks.push(this.wear(this.body.id, true));
-    tasks.push(this.assets.model('horse.glb', 7).then((gltf) => {
-      this.horse = new HorseView(gltf);
-      if (this.mode === 'lobby') w.stage.adopt(w.view, this.horse);
-      else this.scene.add(this.horse.root);
-      this.hud.setMountReady();
-      this.quality.settle(2);
-    }));
+    tasks.push(this.stable.outfit(this.body.travel));
     for (const r of await Promise.allSettled(tasks)) if (r.status === 'rejected') console.error('Streaming asset failed', r.reason);
   }
 
@@ -339,6 +336,7 @@ export class Game {
     const body = bodyOf(id);
     if (body === this.body && !refresh) return this.dressing;
     this.body = body;
+    if (!refresh) this.stable.outfit(body.travel).catch((error: unknown) => console.error('Steed failed to load', body.id, error));
     return (this.dressing = this.dress(body).catch((error: unknown) => console.error('Body failed to load', body.id, error)));
   }
 
@@ -355,7 +353,7 @@ export class Game {
     w.view.root.removeFromParent();
     w.view.dispose();
     w.view = view;
-    if (this.mode === 'lobby') w.stage.adopt(view, this.horse);
+    if (this.mode === 'lobby') w.stage.adopt(view, this.stable);
     else this.scene.add(view.root);
     this.quality.settle(2);
   }
@@ -392,15 +390,15 @@ export class Game {
     const w = this.world!;
     this.time += dt;
     const input = this.input.poll();
-    if (!this.horse) input.buttons &= ~Button.Mount;
+    if (!this.stable.ground) input.buttons &= ~Button.Mount;
     w.camera.autoFollow = this.settings.autoFollow && document.body.classList.contains('touch');
     w.player.update(input, w.camera.yaw, dt);
     const s = w.player.view;
-    this.horse?.update(s, dt, (x, z, y) => w.collision.groundAt(x, z, y, 0));
-    w.view.update(s, dt, this.horse);
+    this.stable.update(s, dt, (x, z, y) => w.collision.groundAt(x, z, y, 0));
+    w.view.update(s, dt, this.stable.carrying(s.stance));
     w.effects.update(s, dt);
     w.lanterns.update(dt);
-    w.camera.update(input, s, w.collision, dt);
+    w.camera.update(input, s, w.collision, dt, this.stable.carrying(s.stance)?.spec);
 
     const eye = w.camera.camera.position;
     const dir = w.camera.camera.getWorldDirection(this.lookDir);
@@ -438,6 +436,7 @@ export class Game {
       this.temperature = temperatureAt(s.x, s.y, s.z);
       this.hud.setQuest(e.found.size, LANDMARKS.length, e.nearest ? e.distance : null);
     }
+    this.hud.setMountReady(this.stable.ground !== null);
     this.hud.update(s, (w.exploration.current as TextKey | null) ?? this.region ?? 'sea', this.temperature);
     w.map.update(s, w.exploration.nearest, this.hud.mapOpen);
 

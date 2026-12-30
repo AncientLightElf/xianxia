@@ -41,10 +41,26 @@ def colour(n,spec,d):
         else: q=np.repeat(a[None],m.sum(),0)
         if len(v)>2: t=np.clip(cav[m,0]*.5+cav[m,1]*.7-.35,0,1)[:,None]; q=q*(1-t)+hexc(v[2])*t
         c[m]=q
-    if 'fn' in spec: c=spec['fn'](p,N,cav,lab,c)
-    k=1+.26*np.clip(cav[:,1],-1.4,.8)+.16*np.clip(cav[:,2],-1.2,.8)+.12*np.clip(cav[:,0],-1,1)+.06*noise(p,40,1); 
+    if 'fn' in spec:
+        M=N
+        if spec.get('texture'):           # broad gradients follow the body, not every lock of fur
+            e=np.concatenate([f[:,[0,1]],f[:,[1,2]],f[:,[2,0]]]); A=coo_matrix((np.ones(2*len(e)),(np.r_[e[:,0],e[:,1]],np.r_[e[:,1],e[:,0]])),(len(p),len(p))).tocsr(); M=N.astype('d')
+            for _ in range(25): M=A@M; M/=np.linalg.norm(M,axis=1,keepdims=True)+1e-9
+        c=spec['fn'](p,M,cav,lab,c)
+    if 'spots' in spec: c=spots(p,N,c,spec)
+    k=1+.11*np.clip(cav[:,1],-1.4,.8)+.06*np.clip(cav[:,2],-1.2,.8)+.07*np.clip(cav[:,0],-1,1)+.05*noise(p,40,1); 
     face=np.isin(lab,['skin']); k[face]=1+.35*(k[face]-1)
+    light,sat=spec.get('grade',(1,1)); s=np.full(len(p),sat,'d'); s[np.isin(lab,['gold','bronze'])]*=.85; g=c@np.array([.3,.59,.11]); c=(g[:,None]+(c-g[:,None])*s[:,None])*light
     return np.clip(c*k[:,None],0,1),lab
+def spots(p,n,c,spec,verts=None,rough=None):
+    # eyes and noses are painted by position, so the same call works on vertices and on texels
+    v=p if verts is None else verts; f=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
+    for kind,a,x,y,r,col in spec.get('spots',[]):
+        u,z=proj(v,a); d=np.hypot(u-x,v[:,1]-y); k=np.nonzero(d<max(.004,d.min()+.001))[0]; z0=z[k].max(); U,Z=proj(p,a); dx,dy=U-x,p[:,1]-y; near=abs(Z-z0)<r*3
+        def mix(m,h,w=1): t=(np.clip(m,0,1)*near*w)[:,None]; c[:]=c*(1-t)+hexc(h)*t
+        if kind=='nose': e=np.hypot(dx/1.25,dy); mix(f(1.15,.75,e/r),col,.95); continue
+        e=np.hypot(dx/1.35,dy); q=np.hypot(dx,dy); mix(f(1.9,1.1,e/r),'#140e0c',.92); mix(f(1.05,.9,e/r),col); mix(f(1.0,.5,q/r)*f(.0,.8,-dy/r+.3),'#fff0b8',.35); mix(f(.5,.38,q/r),'#0a0706'); mix(f(.28,.16,np.hypot(dx+r*.32,dy-r*.36)/r),'#ffffff')
+    return c
 def show(p,f,n,c,a,W,cx,cy,h):
     r=np.random.default_rng(0); q=[];qn=[];qc=[]
     for _ in range(3):
