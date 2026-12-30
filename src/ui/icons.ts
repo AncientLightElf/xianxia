@@ -29,6 +29,12 @@ export const ICONS = {
   plus: icon('<path d="M16 6v20M6 16h20" stroke-width="3"/>'),
   trash: solid('<path d="M12 3h8l1 2.500h6V9H5V5.500h6ZM7 11h18l-1.500 18h-15Z"/>'),
   person: solid('<circle cx="16" cy="9.500" r="6"/><path d="M4 29c0-7.500 5-11.500 12-11.500S28 21.500 28 29Z"/>'),
+  bag: solid('<path d="M12 9V7a4 4 0 0 1 8 0v2h2.500A4.500 4.500 0 0 1 27 13.500V25a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V13.500A4.500 4.500 0 0 1 9.500 9Zm2.200 0h3.600V7.200a1.800 1.800 0 0 0-3.600 0ZM10 17v3h4v2h4v-2h4v-3Z"/>'),
+  hammer: solid('<path d="M9 5h10l5 4v4h-5v-1.500h-3V28h-5V11.500H7L5 9Z"/>'),
+  hand: solid('<path d="M12 5.500a1.700 1.700 0 0 1 3.400 0V14h.9V4.700a1.700 1.700 0 0 1 3.400 0V14h.9V6.500a1.700 1.700 0 0 1 3.400 0V20c0 5-3 9-8 9-4 0-6-2-7.500-5l-3.200-6.500c-.9-2 1.500-3.300 2.800-1.700L12 19Z"/>'),
+  shield: solid('<path d="M16 3 27 7v8c0 7-4.500 11.500-11 14C9.500 26.500 5 22 5 15V7Z"/>'),
+  turn: icon('<path d="M26 16a10 10 0 1 1-3-7.100M26 4v6h-6" stroke-width="3"/>'),
+  check: icon('<path d="m6 17 7 7L26 9" stroke-width="3.600"/>'),
   close: icon('<path d="m8 8 16 16M24 8 8 24"/>'),
   compass: icon('<circle cx="16" cy="16" r="11"/><path d="m20.500 11.500-2.700 6.300-6.300 2.700 2.700-6.300Z"/>'),
 } as const;

@@ -88,7 +88,7 @@ export const FIST: Gear = { kind: 'club', combat: 2, wood: 1, mining: 0, dig: 1.
 
 const all = new Map<string, Item>();
 const add = (item: Omit<Item, 'stack' | 'weight' | 'rarity' | 'note'> & Partial<Item>): void => {
-  all.set(item.id, { stack: 99, weight: 0.3, rarity: 'common', note: '', ...item });
+  all.set(item.id, { stack: 99, weight: 0.3, rarity: 'common', note: '', ...item, ...(item.durability && { durability: Math.round(item.durability) }) });
 };
 
 const raw = (category: Category, rows: readonly (readonly [id: string, name: string, weight: number, rarity: Rarity, note: string, more?: Partial<Item>])[]): void => {

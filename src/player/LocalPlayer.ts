@@ -2,7 +2,7 @@ import type { InputFrame } from '../input/InputManager';
 import type { CollisionWorld } from '../shared/collision';
 import { TICK_DT } from '../shared/config';
 import { clamp, lerp, wrapAngle } from '../shared/math';
-import { createCharacter, stepCharacter, type CharacterState, type InputCommand } from '../shared/motor';
+import { createCharacter, stepCharacter, UNBOUND, type Abilities, type CharacterState, type InputCommand } from '../shared/motor';
 
 const MAX_TICKS_PER_FRAME = 5;
 
@@ -15,6 +15,9 @@ export class LocalPlayer {
   /** Interpolated copy used for rendering. */
   readonly view: CharacterState;
   onCommand: ((command: InputCommand) => void) | null = null;
+  /** Runs after every simulated tick; blows, pickups and defeats are settled here. */
+  onTick: ((state: CharacterState) => void) | null = null;
+  abilities: Abilities = UNBOUND;
   private previous: CharacterState;
   private accumulator = 0;
   private seq = 0;
@@ -42,7 +45,8 @@ export class LocalPlayer {
       this.accumulator -= TICK_DT;
       Object.assign(this.previous, this.state);
       const command: InputCommand = { seq: ++this.seq, moveX, moveZ, buttons: this.latched };
-      stepCharacter(this.state, command, this.world, TICK_DT);
+      stepCharacter(this.state, command, this.world, TICK_DT, this.abilities);
+      this.onTick?.(this.state);
       this.onCommand?.(command);
       this.latched = input.buttons;
     }

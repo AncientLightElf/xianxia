@@ -170,7 +170,7 @@ export class Monuments implements TileLayer {
       material.envMapIntensity = 0.8;
       material.color.multiplyScalar(exposure);
       if (material.map) material.map.anisotropy = 4;
-      if (motion !== 'still') animate(material, motion);
+      if (motion !== 'still') animateSculpt(material, motion);
       const geometry = (o.geometry as BufferGeometry).clone();
       // Quantised positions cannot hold values beyond one unit, so they are widened before the node scale is baked in.
       const { position } = geometry.attributes;
@@ -194,7 +194,7 @@ export class Monuments implements TileLayer {
 }
 
 /** Idle life in the vertex shader; the sculpts have no skeleton and are one unit tall. */
-function animate(material: MeshStandardMaterial, motion: Exclude<Motion, 'still'>): void {
+export function animateSculpt(material: MeshStandardMaterial, motion: Exclude<Motion, 'still'>): void {
   const code = {
     breathe: `
       float breath = sin( uTime * 1.5 );

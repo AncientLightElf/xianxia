@@ -5,19 +5,23 @@ import { GAITS, TECHNIQUES, type CharacterState } from '../shared/motor';
 import { glslColor, mood } from '../world/atmosphere';
 import { NO_REFLECT_LAYER } from '../world/Water';
 import type { Body } from './bodies';
-import { createPlayerClips, ONE_SHOTS, type ClipName } from './clips';
+import type { GearKind } from '../shared/survival/items';
+import { createPlayerClips, HOLDS, SWINGS, type ClipName, type SwingClip } from './clips';
 import { createSword } from './sword';
 import { createStaff } from './staff';
 import type { Steed } from './Steed';
 
 /** Fast techniques override the arms almost completely while legs keep their gait. */
 const TECHNIQUE_WEIGHT = 9;
-const SHEATHE_AFTER = 1.1;
 const STAFF_HEIGHT = 0.8;
 const UPRIGHT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
-const FORWARD = new Quaternion();
 
-const GAIT_CLIPS: readonly ClipName[] = ['idle', 'walk', 'run', 'jump', 'fall', 'swim', 'ride', 'meditate', 'fly', 'perch', 'salute'];
+const GAIT_CLIPS: readonly ClipName[] = ['idle', 'walk', 'run', 'jump', 'fall', 'swim', 'ride', 'meditate', 'fly', 'perch', 'salute', 'gather'];
+/** Moves a weapon runs through while the attack is held. */
+const MOVES: Record<GearKind, readonly SwingClip[]> = {
+  sword: ['strike', 'slash', 'thrust'], staff: ['slash', 'strike', 'thrust'], club: ['strike', 'slash'], torch: ['slash'], spear: ['thrust'], axe: ['chop'], pickaxe: ['mine'], shovel: ['dig'], bow: ['jab'], rod: ['strike'],
+};
+const FISTS: readonly SwingClip[] = ['punch', 'jab'];
 
 /** Presents a CharacterState. Holds no gameplay logic, so remote players can reuse it with network snapshots. */
 export class PlayerView {
@@ -30,11 +34,17 @@ export class PlayerView {
   private lean = 0;
   private lastYaw = 0;
   private pitch = 0;
-  private drawn = 0;
   private lastAct = 0;
-  /** The sword or staff ridden in flight, and its twin in the hand. */
+  /** What the hands are busy with, set by whoever knows the equipment. */
+  gear: GearKind | null = null;
+  swing: number = TECHNIQUES.strike.duration;
+  angling = false;
+  /** The sword or staff ridden in flight, and the walking staff of those who carry one. */
   private readonly vessel: Object3D;
-  private readonly held: Object3D;
+  private readonly cane: Object3D | null;
+  private item: Object3D | null = null;
+  private shield: Object3D | null = null;
+  private current: SwingClip = 'punch';
   private readonly turn = new Quaternion();
 
   /** With `proxy`, a lighter copy on the same skeleton stands in for shadows and reflections. */
@@ -69,18 +79,20 @@ export class PlayerView {
       this.vessel.position.set(0, -0.05, -1.15);
     }
     this.root.add(this.vessel);
-    this.held = create(environment);
-    if (body.staff) this.held.position.set(-0.01, -0.09, 0.03);
-    else this.held.rotation.set(0.32, 0, Math.PI / 2);
-    (this.model.getObjectByName('rightHand') ?? this.model).add(this.held);
-    this.vessel.visible = this.held.visible = false;
+    this.cane = body.staff ? create(environment) : null;
+    if (this.cane) {
+      this.cane.position.set(-0.01, -0.09, 0.03);
+      this.bone('rightHand').add(this.cane);
+      this.cane.visible = false;
+    }
+    this.vessel.visible = false;
     this.mixer = new AnimationMixer(this.model);
     const clips = createPlayerClips(this.model);
     this.actions = {} as Record<ClipName, AnimationAction>;
     this.weights = {} as Record<ClipName, number>;
     for (const name of Object.keys(clips) as ClipName[]) {
       const a = this.mixer.clipAction(clips[name]);
-      if (name === 'jump' || (ONE_SHOTS as readonly string[]).includes(name)) {
+      if (name === 'jump' || name === 'salute' || name === 'gather' || (SWINGS as readonly string[]).includes(name)) {
         a.setLoop(LoopOnce, 1);
         a.clampWhenFinished = true;
       }
@@ -88,6 +100,34 @@ export class PlayerView {
       a.play().setEffectiveWeight(this.weights[name]);
       this.actions[name] = a;
     }
+  }
+
+  bone(name: string): Object3D {
+    return this.model.getObjectByName(name) ?? this.model;
+  }
+
+  get skinned(): Object3D {
+    return this.model;
+  }
+
+  /** Puts something into the hands; ownership stays with the caller. */
+  hold(item: Object3D | null, kind: GearKind | null, shield: Object3D | null): void {
+    this.item?.removeFromParent();
+    this.shield?.removeFromParent();
+    [this.item, this.gear, this.shield] = [item, kind, shield];
+    if (item && kind === 'bow') {
+      item.position.set(0, -0.07, 0.02);
+      item.rotation.set(Math.PI / 2, 0, Math.PI / 2, 'XYZ');
+      this.bone('leftHand').add(item);
+    } else if (item) {
+      item.position.set(0, -0.075, 0.015);
+      item.rotation.set(0.32, 0, Math.PI / 2);
+      this.bone('rightHand').add(item);
+    }
+    if (!shield) return;
+    shield.position.set(0.075, -0.13, 0.02);
+    shield.rotation.set(0, Math.PI / 2, 0);
+    this.bone('leftLowerArm').add(shield);
   }
 
   private attachProxy(proxy: GLTF, environment: Texture): void {
@@ -136,24 +176,34 @@ export class PlayerView {
       target.walk = move * (1 - run);
       target.run = move * run;
     }
-    if (s.act === 'salute') {
+    const whole = s.act === 'salute' || s.act === 'gather' ? s.act : null;
+    if (whole) {
       for (const name of Object.keys(target) as ClipName[]) target[name] = 0;
-      target.salute = 1;
+      target[whole] = 1;
     }
-    for (const name of ONE_SHOTS) if (s.act === name && s.actTime < this.lastAct) {
-      this.actions[name].reset().play();
-      if (name !== 'salute') this.weights[name] = Math.max(this.weights[name], 0.6);
+    if (s.act !== 'none' && s.actTime < this.lastAct) {
+      const moves = this.gear ? MOVES[this.gear] : FISTS;
+      if (whole) this.actions[whole].reset().play();
+      else if (s.act === 'strike' || s.act === 'wave') {
+        this.current = s.act === 'wave' ? 'wave' : moves[s.combo % moves.length]!;
+        this.actions[this.current].reset().play().setEffectiveTimeScale(s.act === 'wave' ? 1 : TECHNIQUES.strike.duration / this.swing);
+        this.weights[this.current] = Math.max(this.weights[this.current], 0.6);
+      }
     }
     this.lastAct = s.act === 'none' ? Infinity : s.actTime;
     if ((target.jump ?? 0) > 0 && this.weights.jump < 0.05) this.actions.jump.reset().play();
 
     // Techniques sit on top of the gait blend instead of competing with it.
-    for (const name of ['strike', 'wave'] as const) this.weights[name] = damp(this.weights[name], s.act === name && s.actTime < TECHNIQUES[name].duration * 0.85 ? 1 : 0, 18, dt);
+    const length = s.act === 'wave' ? TECHNIQUES.wave.duration : this.swing;
+    const busy = (s.act === 'strike' || s.act === 'wave') && s.actTime < length * 0.9;
+    for (const name of SWINGS) this.weights[name] = damp(this.weights[name], busy && name === this.current ? 1 : 0, 18, dt);
+    for (const name of HOLDS) this.weights[name] = damp(this.weights[name], Number(name === 'draw' ? s.draw > 0 : name === 'block' ? s.blocking : this.angling && !busy), 14, dt);
     let total = 0;
     const rate = target.jump || target.fall ? 16 : 11;
     for (const name of GAIT_CLIPS) total += this.weights[name] = damp(this.weights[name], target[name] ?? 0, rate, dt);
     for (const name of GAIT_CLIPS) this.actions[name].setEffectiveWeight(this.weights[name] / Math.max(total, 1e-4));
-    for (const name of ['strike', 'wave'] as const) this.actions[name].setEffectiveWeight(this.weights[name] * TECHNIQUE_WEIGHT);
+    for (const name of [...SWINGS, ...HOLDS]) this.actions[name].setEffectiveWeight(this.weights[name] * TECHNIQUE_WEIGHT);
+    if (s.draw > 0) this.actions.draw.setEffectiveTimeScale(0).time = s.draw * 0.99;
 
     // Walk and run share one phase so blends never cross their feet.
     this.actions.walk.setEffectiveTimeScale(Math.max(0.6, speed / foot.walk) * 0.92);
@@ -170,9 +220,11 @@ export class PlayerView {
     const bank = flying ? 0.42 : 0.16;
     this.lean = damp(this.lean, s.grounded || flying ? Math.max(-bank, Math.min(bank, -turn * speed * (flying ? 0.014 : 0.0045))) : 0, flying ? 4 : 7, dt);
     this.pitch = damp(this.pitch, flying ? Math.min(0.16, speed * 0.006) - s.vy * 0.022 : 0, 5, dt);
-    this.drawn = s.act === 'strike' || s.act === 'wave' ? SHEATHE_AFTER : this.drawn - dt;
     this.vessel.visible = flying && !steed;
-    this.held.visible = this.body.staff ? !this.vessel.visible && s.stance !== 'meditating' && !s.swimming : this.drawn > 0 && !this.vessel.visible && !this.body.armed;
+    const free = s.stance !== 'meditating' && !s.swimming;
+    if (this.item) this.item.visible = free && s.act !== 'gather';
+    if (this.shield) this.shield.visible = free;
+    if (this.cane) this.cane.visible = free && !this.vessel.visible && !this.item && !busy && !whole;
 
     this.root.position.set(s.x, s.y, s.z);
     this.root.rotation.set(this.pitch, s.yaw, this.lean, 'YXZ');
@@ -180,20 +232,19 @@ export class PlayerView {
       if (flying) steed.root.rotation.copy(this.root.rotation);
       steed.seat(this.model);
     } else this.model.position.set(0, s.swimming ? -0.12 : 0, 0);
-    if (this.body.staff && this.held.visible) this.plantStaff();
+    if (this.cane?.visible) this.plantStaff(this.cane);
   }
 
-  /** Keeps the walking staff upright whatever the arm does, and lets it swing with techniques. */
-  private plantStaff(): void {
-    const hand = this.held.parent!;
+  /** Keeps the walking staff upright whatever the arm does. */
+  private plantStaff(cane: Object3D): void {
     this.root.updateMatrixWorld(true);
-    hand.getWorldQuaternion(this.turn).invert();
-    this.turn.multiply(this.root.quaternion).multiply(UPRIGHT);
-    this.held.quaternion.slerp(this.drawn > 0 ? FORWARD : this.turn, this.drawn > 0 ? 0.35 : 1);
+    cane.parent!.getWorldQuaternion(this.turn).invert();
+    cane.quaternion.copy(this.turn.multiply(this.root.quaternion).multiply(UPRIGHT));
   }
 
   dispose(): void {
     this.mixer.stopAllAction();
+    this.hold(null, null, null);
     this.model.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       const m = o.material as MeshStandardMaterial;

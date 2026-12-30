@@ -130,7 +130,7 @@ export class Exhibit {
     const s = this.state;
     s.vz = this.move === 'walk' ? 2.2 : this.move === 'run' ? 11 : this.move === 'fly' ? 14 : 0;
     s.grounded = this.move !== 'fly';
-    this.steed.update(s, dt, () => 0, this.move === 'fly' ? 'air' : 'ground');
+    this.steed.update(s, dt, { at: () => 0, resolve: () => undefined }, this.move === 'fly' ? 'air' : 'ground');
     this.steed.root.rotation.set(0, 0, 0);
     if (this.offset) this.steed.root.position.copy(this.offset);
   }

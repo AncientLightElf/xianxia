@@ -1,3 +1,5 @@
+import { itemOf } from './shared/survival/items';
+import { PROCESSES, RECIPES } from './shared/survival/recipes';
 import { Game } from './core/Game';
 import { loadSettings } from './persistence/settings';
 import { setLanguage, t } from './ui/i18n';
@@ -26,7 +28,7 @@ async function boot(): Promise<void> {
 
   try {
     const game = new Game($<HTMLCanvasElement>('game'), settings);
-    if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { game });
+    if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { game, itemOf, RECIPES, PROCESSES });
     await game.load((f) => {
       bar.style.transform = `scaleX(${f})`;
       percent.textContent = `${Math.round(f * 100)}%`;

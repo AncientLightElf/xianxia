@@ -5,7 +5,8 @@ import type { CharacterState, Stance } from '../shared/motor';
 import { BeastView } from './BeastView';
 import { HorseView } from './HorseView';
 import { isSteed, STEEDS, type SteedId, type Travel } from './mounts';
-import type { GroundAt, Steed } from './Steed';
+import { RigidSteed } from './RigidSteed';
+import type { Footing, Steed } from './Steed';
 import { WyvernView } from './WyvernView';
 
 /** Loads and drives the steeds of the current cultivator, and frees the ones left behind. */
@@ -21,7 +22,7 @@ export class Stable {
   ) {}
 
   get ground(): Steed | null {
-    return this.travel ? this.steeds.get(this.travel.ground) ?? null : null;
+    return this.steeds.get(this.travel?.ground as SteedId) ?? null;
   }
 
   /** Null while loading, or for good when the cultivator flies on a vessel. */
@@ -29,18 +30,27 @@ export class Stable {
     return this.travel && isSteed(this.travel.air) ? this.steeds.get(this.travel.air) ?? null : null;
   }
 
+  get water(): Steed | null {
+    return this.steeds.get(this.travel?.water as SteedId) ?? null;
+  }
+
+  of(id: SteedId): Steed | null {
+    return this.steeds.get(id) ?? null;
+  }
+
   get all(): Steed[] {
     return [...this.steeds.values()];
   }
 
-  carrying(stance: Stance): Steed | null {
-    return stance === 'mounted' ? this.ground : stance === 'flying' ? this.air : null;
+  carrying(stance: Stance, swimming = false): Steed | null {
+    return stance === 'mounted' ? (swimming ? this.water : this.ground) : stance === 'flying' ? this.air : null;
   }
 
   async outfit(travel: Travel): Promise<void> {
-    if (travel === this.travel) return;
+    const same = (a: Travel, b: Travel): boolean => a.ground === b.ground && a.air === b.air && (a.water ?? null) === (b.water ?? null);
+    if (this.travel && same(travel, this.travel)) return;
     this.travel = travel;
-    const wanted = new Set<SteedId>([travel.ground, ...(isSteed(travel.air) ? [travel.air] : [])]);
+    const wanted = new Set<SteedId>([travel.ground, travel.water, isSteed(travel.air) ? travel.air : null].filter((id) => id !== null && id !== undefined));
     for (const [id, steed] of this.steeds) if (!wanted.has(id)) {
       steed.dispose();
       this.steeds.delete(id);
@@ -57,10 +67,9 @@ export class Stable {
     }));
   }
 
-  update(s: CharacterState, dt: number, groundAt: GroundAt): void {
-    const [ground, air] = [this.ground, this.air];
-    ground?.update(s, dt, groundAt, s.stance === 'mounted' ? 'ground' : ground === air && s.stance === 'flying' ? 'air' : 'none');
-    if (air !== ground) air?.update(s, dt, groundAt, s.stance === 'flying' ? 'air' : 'none');
+  update(s: CharacterState, dt: number, footing: Footing): void {
+    const carrier = this.carrying(s.stance, s.swimming);
+    for (const steed of this.steeds.values()) steed.update(s, dt, footing, steed !== carrier ? 'none' : s.stance === 'flying' ? 'air' : 'ground');
   }
 
   hide(): void {
@@ -70,6 +79,7 @@ export class Stable {
   private build(id: SteedId, gltf: GLTF): Steed {
     if (id === 'horse') return new HorseView(gltf);
     if (id === 'wraith') return new WyvernView(gltf);
+    if (STEEDS[id].motion) return new RigidSteed(gltf, STEEDS[id], this.environment);
     return new BeastView(gltf, STEEDS[id], this.environment);
   }
 }

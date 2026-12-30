@@ -303,7 +303,7 @@ describe('building', () => {
     expect(s1.z).toBeLessThan(cz + 1.2);
     expect(s1.y).toBeGreaterThan(w.heightAt(cx, cz) + 0.1);
     add('stairs', 0, -3);
-    walk(130);
+    walk(62);
     expect(s1.y).toBeGreaterThan(door.y + 2);
   });
 });

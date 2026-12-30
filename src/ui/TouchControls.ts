@@ -40,6 +40,7 @@ export class TouchControls {
     this.hold('#btn-descend', Button.Descend);
     this.hold('#btn-attack', Button.Strike);
     this.hold('#btn-fly', Button.Fly);
+    this.hold('#btn-block', Button.Block);
     this.sprint.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.setSprint(!this.sprinting);

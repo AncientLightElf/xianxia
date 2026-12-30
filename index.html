@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <title>Immortal Realms</title>
-    <meta name="claude:search" content="Immortal Realms, a browser xianxia cultivation game in 3D. Create a cultivator, fly on a sword, ride, swim and meditate across a mountainous 10 km archipelago of karst, snow, desert, volcanic and cherry blossom islands. Playable with touch joystick or keyboard and mouse. Phase 1 world foundation." />
+    <meta name="claude:search" content="Immortal Realms, a browser xianxia cultivation game in 3D. Create a cultivator, fly on a sword, ride, swim and meditate across a mountainous 10 km archipelago of karst, snow, desert, volcanic and cherry blossom islands. Gather, craft, smelt, build a house, hunt, fish and tame mounts. Playable with touch joystick or keyboard and mouse." />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#1b1a26" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -30,19 +30,21 @@
       </section>
 
       <section class="status">
-        <div class="plate"><strong><span id="name"></span> <em id="level"></em></strong><div class="bar"><i id="bar-health"></i></div></div>
+        <div class="plate"><strong><span id="name"></span> <em id="level"></em></strong><div class="bar"><i id="bar-health"></i></div><div class="bar thin"><i id="bar-xp"></i></div></div>
         <nav>
           <button id="btn-settings" class="round" data-icon="list" data-label="settings"></button>
           <button id="btn-lobby" class="round" data-icon="house" data-label="lobby"></button>
           <button id="btn-cultivation" class="round lotus" data-icon="lotus" data-label="cultivation"></button>
         </nav>
-        <div class="quest"><strong><span data-t="explore"></span> <em id="quest-count"></em></strong><p id="quest-text"></p></div>
+        <div class="quest"><strong><span data-t="goal"></span> <em id="goal-count"></em></strong><p id="goal-text"></p><p class="faint"><span data-t="explore"></span> <em id="quest-count"></em> <span id="quest-text"></span></p></div>
+        <div id="effects"></div>
       </section>
 
       <section class="vitals">
         <div id="ring-health" class="ring" data-icon="heart" role="meter" aria-valuemin="0" aria-valuemax="100" data-label="health"></div>
         <div id="ring-stamina" class="ring" data-icon="bolt" role="meter" aria-valuemin="0" aria-valuemax="100" data-label="stamina"></div>
         <div id="ring-qi" class="ring" data-icon="drop" role="meter" aria-valuemin="0" aria-valuemax="100" data-label="qi"></div>
+        <button id="btn-bag" class="round big" data-icon="bag" data-label="backpack"></button>
         <button id="btn-map" class="round big" data-icon="map" data-label="map"></button>
       </section>
 
@@ -51,15 +53,21 @@
       <section class="side">
         <button id="btn-mount" class="dark" data-icon="paw" data-label="mount" disabled></button>
         <button id="btn-lantern" class="round" data-icon="lantern" data-label="lantern"></button>
-        <button id="btn-salute" class="round" data-icon="smile" data-label="salute"></button>
+        <button id="slot-meditate" class="round" data-icon="meditate" data-label="meditate"></button>
       </section>
 
-      <section class="hotbar">
-        <button id="slot-wave" data-icon="wave" data-label="wave"><kbd>1</kbd></button>
-        <button id="slot-dash" data-icon="dash" data-label="dash"><kbd>2</kbd></button>
-        <button id="slot-meditate" data-icon="meditate" data-label="meditate"><kbd>3</kbd></button>
-        <button id="slot-recall" data-icon="scroll" data-label="recall"><kbd>4</kbd></button>
-      </section>
+      <section id="hotbar"></section>
+      <div id="tool-life"><i></i></div>
+      <button id="btn-interact" hidden><kbd>E</kbd><b></b><span></span></button>
+      <div id="target" hidden><strong><span></span> <em></em></strong><div class="bar"><i></i></div><p></p></div>
+      <div id="feed" role="log"></div>
+      <div id="numbers"></div>
+      <div id="fishing" hidden><p></p><div class="tension"><i></i><b></b></div><div class="bar"><i></i></div></div>
+      <div id="build-bar" hidden><p></p>
+        <button id="build-place" class="plain primary" data-t="place"></button><button id="build-rotate" class="plain" data-t="rotate"></button>
+        <button id="build-dismantle" class="plain" data-t="dismantle"></button><button id="build-mend" class="plain" data-t="repair"></button><button id="build-upgrade" class="plain" data-t="upgradeIt"></button>
+        <button id="build-cancel" class="plain" data-t="cancel"></button>
+      </div>
 
       <button id="btn-eye" class="dark" data-icon="eye" data-label="hideHud" aria-pressed="false"></button>
       <section class="actions">
@@ -67,6 +75,9 @@
         <button id="btn-sprint" class="dark" data-icon="sprint" data-label="sprint" aria-pressed="false"></button>
         <button id="btn-jump" class="dark" data-icon="up" data-label="jump"></button>
         <button id="btn-descend" class="dark" data-icon="down" data-label="descend" hidden></button>
+        <button id="btn-block" class="dark" data-icon="shield" data-label="block" hidden></button>
+        <button id="slot-dash" class="skill" data-icon="dash" data-label="dash" hidden></button>
+        <button id="slot-wave" class="skill" data-icon="wave" data-label="wave" hidden></button>
         <button id="btn-attack" class="dark" data-icon="sword" data-label="attack"></button>
       </section>
 
@@ -81,6 +92,16 @@
         <button id="map-locate" class="round" data-icon="compass" data-label="locate"></button>
       </div>
 
+      <div id="panel-bag" class="panel" hidden>
+        <div class="sheet wide">
+          <header>
+            <nav id="bag-tabs"><button value="backpack" data-t="backpack"></button><button value="craft" data-t="craftTab"></button><button value="build" data-t="buildTab"></button><button value="mounts" data-t="mountsTab"></button><button value="station" id="station-tab" hidden></button></nav>
+            <button class="round" data-close data-icon="close" data-label="close"></button>
+          </header>
+          <div id="bag-body"></div>
+        </div>
+      </div>
+
       <div id="panel-cultivation" class="panel" hidden>
         <div class="sheet narrow">
           <header><h2 data-t="cultivation"></h2><button class="round" data-close data-icon="close" data-label="close"></button></header>
@@ -91,6 +112,7 @@
             <div class="row"><span data-t="qiHere"></span><b id="qi-rate"></b></div>
             <div class="row"><span data-t="altitude"></span><b id="qi-altitude"></b></div>
             <p class="hint" data-t="qiHint"></p>
+            <div class="choice"><button id="btn-salute" data-t="salute"></button><button id="slot-recall" data-t="recall"></button></div>
           </div>
         </div>
       </div>
@@ -121,6 +143,7 @@
           <div class="row"><span data-t="time"></span><div class="choice" data-set="time"><button value="day" data-t="day"></button><button value="dusk" data-t="dusk"></button></div></div>
           <div class="row"><span data-t="language"></span><div class="choice" data-set="language"><button value="id">Indonesia</button><button value="en">English</button></div></div>
           <label class="row"><span data-t="sensitivity"></span><input id="set-sensitivity" type="range" min="0.4" max="2.2" step="0.1" /></label>
+          <label class="row"><span data-t="sound"></span><input id="set-sound" type="range" min="0" max="1" step="0.05" /></label>
           <label class="row"><span data-t="autoFollow"></span><input id="set-follow" type="checkbox" /></label>
           <label class="row"><span data-t="perf"></span><input id="set-perf" type="checkbox" /></label>
           <div class="row"><button id="btn-fullscreen" class="plain" data-t="fullscreen"></button></div>

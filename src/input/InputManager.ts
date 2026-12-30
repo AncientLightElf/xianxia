@@ -11,14 +11,16 @@ export interface InputFrame {
   buttons: number;
 }
 
-export type UiAction = 'map' | 'settings' | 'cultivation' | 'recall' | 'lantern' | 'clean' | 'perf' | 'close';
+export type UiAction = 'map' | 'settings' | 'cultivation' | 'recall' | 'lantern' | 'clean' | 'perf' | 'close' | 'backpack' | 'craft' | 'build' | 'rotate' | 'interact' | 'secondary' | `slot${number}`;
 
+/** Ctrl descends as on most games, Z does the same because Ctrl+W would close the browser tab. */
 const KEY_BUTTONS: Record<string, number> = {
-  Space: Button.Jump, ShiftLeft: Button.Sprint, ShiftRight: Button.Sprint, KeyF: Button.Mount, KeyG: Button.Fly, KeyC: Button.Descend, KeyJ: Button.Strike,
-  Digit1: Button.Wave, Digit2: Button.Dash, Digit3: Button.Meditate, KeyR: Button.Meditate, KeyV: Button.Salute,
+  Space: Button.Jump, ShiftLeft: Button.Sprint, ShiftRight: Button.Sprint, KeyF: Button.Fly, KeyH: Button.Mount, ControlLeft: Button.Descend, KeyZ: Button.Descend, KeyJ: Button.Strike,
+  KeyQ: Button.Wave, KeyV: Button.Dash, KeyT: Button.Meditate, KeyG: Button.Salute,
 };
 const KEY_ACTIONS: Record<string, UiAction> = {
-  KeyM: 'map', KeyO: 'settings', KeyK: 'cultivation', Digit4: 'recall', KeyL: 'lantern', KeyH: 'clean', F3: 'perf', Escape: 'close',
+  KeyM: 'map', KeyO: 'settings', KeyK: 'cultivation', KeyN: 'recall', KeyL: 'lantern', KeyU: 'clean', F3: 'perf', Escape: 'close', KeyI: 'backpack', Tab: 'backpack', KeyC: 'craft', KeyB: 'build', KeyR: 'rotate', KeyE: 'interact',
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`Digit${i + 1}`, `slot${i}` as UiAction])),
 };
 const MOUSE_SPEED = 0.0024;
 const TOUCH_SPEED = 0.0062;
@@ -35,6 +37,8 @@ export class InputManager {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private stick = { x: 0, y: 0 };
   private virtual = 0;
+  /** Mouse buttons held while the pointer is locked. */
+  private mouse = 0;
   /** Presses since the last poll, so a tap shorter than one slow frame still counts. */
   private tapped = 0;
   private lookX = 0;
@@ -54,6 +58,8 @@ export class InputManager {
     surface.addEventListener('pointerdown', this.onPointerDown);
     surface.addEventListener('pointermove', this.onPointerMove);
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) surface.addEventListener(type, (e) => this.release(e.pointerId));
+    window.addEventListener('mouseup', (e) => { this.mouse &= ~(e.button === 0 ? Button.Strike : e.button === 2 ? Button.Block : 0); });
+    document.addEventListener('pointerlockchange', () => { this.mouse = 0; });
     surface.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.zoom += Math.sign(e.deltaY) * 0.11;
@@ -89,7 +95,7 @@ export class InputManager {
     x += this.stick.x;
     y += this.stick.y;
     const m = Math.max(1, Math.hypot(x, y));
-    let buttons = this.virtual | this.tapped;
+    let buttons = this.virtual | this.tapped | this.mouse;
     this.tapped = 0;
     for (const k of this.keys) buttons |= KEY_BUTTONS[k] ?? 0;
     f.moveX = this.enabled ? x / m : 0;
@@ -102,6 +108,11 @@ export class InputManager {
     return f;
   }
 
+  private press(button: number): void {
+    this.mouse |= button;
+    this.tapped |= button;
+  }
+
   private look(x: number, y: number): void {
     this.lookX += x * this.sensitivity;
     this.lookY += y * this.sensitivity;
@@ -111,13 +122,13 @@ export class InputManager {
     this.keys.clear();
     this.pointers.clear();
     this.stick = { x: 0, y: 0 };
-    this.virtual = this.tapped = 0;
+    this.virtual = this.tapped = this.mouse = 0;
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.code !== 'Escape') return;
     if (!this.enabled) return;
-    if (e.code in KEY_BUTTONS || e.code.startsWith('Arrow') || e.code === 'F3') e.preventDefault();
+    if (e.code in KEY_BUTTONS || e.code.startsWith('Arrow') || e.code === 'F3' || e.code === 'Tab') e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);
     this.tapped |= KEY_BUTTONS[e.code] ?? 0;
@@ -137,7 +148,10 @@ export class InputManager {
     }
     if (e.pointerType === 'mouse') {
       // Pointer lock may be refused (iframes, automation); dragging keeps working either way.
-      if (e.button === 0 && document.pointerLockElement === this.surface) this.tap(Button.Strike);
+      if (e.button === 2) {
+        this.press(Button.Block);
+        this.onAction?.('secondary');
+      } else if (e.button === 0 && document.pointerLockElement === this.surface) this.press(Button.Strike);
       else if (e.button === 0) void Promise.resolve(this.surface.requestPointerLock?.()).catch(() => undefined);
     } else this.onTouch?.();
     this.pinch = this.span();

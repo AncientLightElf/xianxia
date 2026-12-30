@@ -1,5 +1,5 @@
 import type { AssetName } from '../assets/AssetManager';
-import type { Travel } from './mounts';
+import type { SteedId, Travel } from './mounts';
 
 export interface Body {
   id: string;
@@ -12,7 +12,8 @@ export interface Body {
   armed?: true;
   /** Walks with a staff instead of drawing a sword. */
   staff?: true;
-  travel: Travel;
+  /** Companions destined for this cultivator: shown in the lobby, and quicker to trust in the world. */
+  travel: Travel & { ground: SteedId };
 }
 
 export const BODIES: readonly Body[] = [

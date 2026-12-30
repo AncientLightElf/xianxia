@@ -13,9 +13,13 @@ const BONES = [
 ] as const;
 type BoneName = (typeof BONES)[number];
 
-export type ClipName = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'swim' | 'ride' | 'meditate' | 'fly' | 'perch' | 'strike' | 'wave' | 'salute';
-/** Techniques that play once; strike and wave leave the legs to the gait underneath. */
-export const ONE_SHOTS = ['strike', 'wave', 'salute'] as const satisfies readonly ClipName[];
+/** Swings of the arms that leave the legs to the gait underneath; each plays once and lands at the same share of its length. */
+export const SWINGS = ['strike', 'slash', 'thrust', 'punch', 'jab', 'chop', 'mine', 'dig', 'wave'] as const;
+export type SwingClip = (typeof SWINGS)[number];
+/** Poses of the arms held for as long as something lasts. */
+export const HOLDS = ['draw', 'block', 'angle'] as const;
+export type HoldClip = (typeof HOLDS)[number];
+export type ClipName = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'swim' | 'ride' | 'meditate' | 'fly' | 'perch' | 'salute' | 'gather' | SwingClip | HoldClip;
 
 const TAU = Math.PI * 2;
 const pos = (v: number): number => Math.max(0, v);
@@ -45,6 +49,16 @@ function gait(t: number, g: Stride): Pose {
       rightUpperArm: [-g.arm * s + g.lean * 0.6, 0, -g.open], rightLowerArm: [-g.elbow - 0.25 * g.arm * pos(s)],
     },
   };
+}
+
+/** Straight punch; `side` 1 is the right fist. */
+function punch(t: number, side: 1 | -1): Pose {
+  const [back, out, settle] = [smoothstep(0, 0.18, t), smoothstep(0.2, 0.42, t), smoothstep(0.55, 1, t)];
+  const turn = side * lerp(-0.35 * back, 0.42, out) * (1 - settle);
+  const guard: [Angles, Angles] = [[-0.75, 0, side * 0.1], [-1.75, 0, side * -0.35]];
+  const lead: [Angles, Angles] = [[lerp(-0.35 - 0.1 * back, -1.5, out) * (1 - settle * 0.5), 0, side * lerp(-0.2, 0.12, out)], [lerp(-1.9, -0.05, out) * (1 - settle) - 1.5 * settle]];
+  const [left, right] = side === 1 ? [guard, lead] : [lead, guard];
+  return { bones: { spine: [0.08, turn], chest: [0.06, turn], head: [0, -turn * 1.7], leftUpperArm: left[0], leftLowerArm: left[1], rightUpperArm: right[0], rightLowerArm: right[1] } };
 }
 
 const POSES: Record<ClipName, { duration: number; keys: number; at: (t: number) => Pose }> = {
@@ -183,6 +197,119 @@ const POSES: Record<ClipName, { duration: number; keys: number; at: (t: number) 
       };
     },
   },
+  // Backhand sweep that follows the overhead cut.
+  slash: {
+    duration: TECHNIQUES.strike.duration, keys: 14,
+    at: (t) => {
+      const [k, settle] = [smoothstep(0.14, 0.52, t), smoothstep(0.72, 1, t)];
+      return {
+        bones: {
+          spine: [0.06, lerp(0.4, -0.38, k) * (1 - settle)], chest: [0.04, lerp(0.5, -0.5, k) * (1 - settle)], head: [0, lerp(-0.5, 0.5, k) * (1 - settle)],
+          rightUpperArm: [lerp(-1.35, -1.2, k), 0, lerp(0.7, -1, k) * (1 - settle * 0.6)], rightLowerArm: [lerp(-1.2, -0.12, k)], leftUpperArm: [lerp(-0.6, 0.3, k), 0, 0.45], leftLowerArm: [-0.7],
+        },
+      };
+    },
+  },
+  thrust: {
+    duration: TECHNIQUES.strike.duration, keys: 14,
+    at: (t) => {
+      const [back, out, settle] = [smoothstep(0, 0.2, t), smoothstep(0.24, 0.44, t), smoothstep(0.62, 1, t)];
+      const reach = out * (1 - settle);
+      return {
+        bones: {
+          spine: [0.05 + 0.14 * reach, lerp(-0.4 * back, 0.34, out) * (1 - settle)], chest: [0.03 + 0.1 * reach, lerp(-0.42 * back, 0.36, out) * (1 - settle)], head: [0, lerp(0.6 * back, -0.5, out) * (1 - settle)],
+          rightUpperArm: [lerp(0.35 * back - 0.4, -1.42, out) * (1 - settle) - 0.35 * settle, 0, -0.12], rightLowerArm: [lerp(-1.65, -0.08, out) * (1 - settle) - 0.6 * settle],
+          leftUpperArm: [lerp(-1.05, -0.35, out), 0, 0.12], leftLowerArm: [lerp(-0.75, -1.1, out), 0, -0.3],
+        },
+      };
+    },
+  },
+  punch: { duration: TECHNIQUES.strike.duration, keys: 12, at: (t) => punch(t, 1) },
+  jab: { duration: TECHNIQUES.strike.duration, keys: 12, at: (t) => punch(t, -1) },
+  // Two-handed swing from over the right shoulder into the trunk.
+  chop: {
+    duration: TECHNIQUES.strike.duration, keys: 16,
+    at: (t) => {
+      const [up, k, settle] = [smoothstep(0, 0.2, t), smoothstep(0.22, 0.44, t), smoothstep(0.6, 1, t)];
+      const turn = lerp(-0.62 * up, 0.34, k) * (1 - settle);
+      return {
+        bones: {
+          spine: [lerp(-0.06, 0.14, k) * (1 - settle), turn], chest: [lerp(-0.05, 0.12, k) * (1 - settle), turn], head: [0, -turn * 1.3],
+          rightUpperArm: [lerp(-0.4 - 1.3 * up, -1.05, k) + 0.6 * settle, 0, lerp(-0.75 * up - 0.1, 0.3, k)], rightLowerArm: [lerp(-0.3 - 1.25 * up, -0.35, k)],
+          leftUpperArm: [lerp(-0.3 - 0.9 * up, -1, k) + 0.6 * settle, 0, lerp(-0.45 * up, 0.12, k)], leftLowerArm: [lerp(-0.4 - 1.1 * up, -0.5, k), 0, -0.4],
+        },
+      };
+    },
+  },
+  mine: {
+    duration: TECHNIQUES.strike.duration, keys: 16,
+    at: (t) => {
+      const [up, k, settle] = [smoothstep(0, 0.22, t), smoothstep(0.24, 0.43, t), smoothstep(0.6, 1, t)];
+      const bend = lerp(-0.2 * up, 0.42, k) * (1 - settle);
+      return {
+        bones: {
+          spine: [bend], chest: [bend * 0.8, lerp(-0.12, 0.08, k)], head: [-bend * 0.9],
+          rightUpperArm: [lerp(-0.4 - 2.35 * up, -0.95, k) + 0.55 * settle, 0, lerp(-0.25, 0.14, k)], rightLowerArm: [lerp(-0.3 - 0.95 * up, -0.22, k)],
+          leftUpperArm: [lerp(-0.4 - 2.2 * up, -0.95, k) + 0.55 * settle, 0, lerp(0.15, -0.16, k)], leftLowerArm: [lerp(-0.3 - 0.95 * up, -0.35, k), 0, -0.25],
+        },
+      };
+    },
+  },
+  dig: {
+    duration: TECHNIQUES.strike.duration, keys: 16,
+    at: (t) => {
+      const [down, lift] = [smoothstep(0.1, 0.42, t), smoothstep(0.52, 0.85, t)];
+      const bend = 0.12 + 0.42 * down * (1 - lift);
+      return {
+        bones: {
+          spine: [bend, lerp(0, 0.4, lift) * (1 - smoothstep(0.88, 1, t))], chest: [bend * 0.8, lerp(0, 0.35, lift) * (1 - smoothstep(0.88, 1, t))], head: [-bend * 0.4],
+          rightUpperArm: [lerp(-0.55, -0.95, down) - 0.25 * lift, 0, -0.05], rightLowerArm: [lerp(-1.05, -0.25, down) - 0.5 * lift],
+          leftUpperArm: [lerp(-0.85, -1.15, down) - 0.2 * lift, 0, -0.1], leftLowerArm: [lerp(-0.7, -0.1, down) - 0.35 * lift, 0, -0.25],
+        },
+      };
+    },
+  },
+  // Its time is the draw itself: arms rise in the first third, then the string comes back to the cheek.
+  draw: {
+    duration: 1, keys: 16,
+    at: (t) => {
+      const [rise, pull] = [smoothstep(0, 0.35, t), smoothstep(0.25, 1, t)];
+      return {
+        bones: {
+          spine: [0, -0.42 * rise], chest: [-0.03, -0.46 * rise], head: [0, 0.8 * rise],
+          leftUpperArm: [-1.5 * rise, 0, 0.72 * rise], leftLowerArm: [-0.06], rightUpperArm: [-1.45 * rise, 0, lerp(0.62, -0.75, pull) * rise], rightLowerArm: [lerp(-0.9, -2.2, pull) * rise],
+        },
+      };
+    },
+  },
+  block: {
+    duration: 1.6, keys: 8,
+    at: (t) => {
+      const b = 0.015 * Math.sin(t * TAU);
+      return { bones: { spine: [0.1 + b, -0.16], chest: [0.06, -0.14], head: [-0.06, 0.26], leftUpperArm: [-1.12 + b, 0, -0.14], leftLowerArm: [-1.25, 0, -0.35], rightUpperArm: [0.28, 0, -0.3], rightLowerArm: [-0.9] } };
+    },
+  },
+  angle: {
+    duration: 3, keys: 10,
+    at: (t) => {
+      const b = 0.02 * Math.sin(t * TAU);
+      return { bones: { spine: [0.04 + b, 0.05], chest: [0.02], head: [0.06], rightUpperArm: [-0.72 + b, 0, 0.04], rightLowerArm: [-0.72], leftUpperArm: [-0.62 + b, 0, -0.18], leftLowerArm: [-1.02, 0, -0.42] } };
+    },
+  },
+  gather: {
+    duration: TECHNIQUES.gather.duration, keys: 14,
+    at: (t) => {
+      const k = smoothstep(0, 0.36, t) * (1 - smoothstep(0.62, 1, t));
+      return {
+        lift: -0.42 * k,
+        bones: {
+          hips: [0.34 * k], spine: [0.34 * k], chest: [0.24 * k], neck: [-0.12 * k], head: [-0.1 * k],
+          leftUpperLeg: [-1.75 * k, 0, 0.12 * k], leftLowerLeg: [1.72 * k], leftFoot: [-0.35 * k], rightUpperLeg: [-0.72 * k, 0, -0.1 * k], rightLowerLeg: [1.75 * k], rightFoot: [0.05 * k],
+          rightUpperArm: [-1.05 * k, 0, -0.08], rightLowerArm: [-0.2 - 0.12 * k], leftUpperArm: [-0.5 * k, 0, 0.14], leftLowerArm: [-0.2 - 0.8 * k],
+        },
+      };
+    },
+  },
   wave: {
     duration: TECHNIQUES.wave.duration, keys: 14,
     at: (t) => {
@@ -229,7 +356,7 @@ export function createPlayerClips(root: Object3D): Record<ClipName, AnimationCli
     const { duration, keys, at } = POSES[name];
     const times = Float32Array.from({ length: keys + 1 }, (_, i) => (i / keys) * duration);
     const poses = Array.from(times, (_, i) => at(i / keys));
-    const upperOnly = name === 'strike' || name === 'wave';
+    const upperOnly = (SWINGS as readonly string[]).includes(name) || (HOLDS as readonly string[]).includes(name);
     const tracks: (QuaternionKeyframeTrack | VectorKeyframeTrack)[] = BONES.filter((bone) => !upperOnly || !LOWER_BODY.test(bone)).map((bone) => {
       const values = new Float32Array(times.length * 4);
       poses.forEach((p, i) => {

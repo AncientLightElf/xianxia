@@ -5,7 +5,7 @@ import {
 } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, noise2 } from '../shared/math';
-import { tileKey, TILE_SIZE } from '../shared/config';
+import { tileKey, tileOf, TILE_SIZE } from '../shared/config';
 import { SCATTER_STRIDE, SPECIES, type Species } from '../shared/scatter';
 import { OUTPUT_GLSL, glslColor, glslVec, mood, sharedUniforms } from './atmosphere';
 import type { StreamedTile, TileLayer } from './TileStreamer';
@@ -43,7 +43,7 @@ export interface VegetationSettings {
 
 interface Lod { meshes: InstancedMesh[]; matrices: InstancedBufferAttribute; tints: InstancedBufferAttribute; capacity: number }
 interface Layer { species: Species; near: Lod; far: Lod }
-interface Patch { x: number; z: number; sets: Record<Species, { data: Float32Array; matrices: Float32Array }> }
+interface Patch { x: number; z: number; sets: Record<Species, { data: Float32Array; matrices: Float32Array; hidden: Set<number> | null }> }
 
 const NEAR_CAPACITY: Record<Species, number> = { pine: 300, oak: 260, sakura: 120, bamboo: 200, palm: 220, rock: 420 };
 const FAR_CAPACITY = 9000;
@@ -114,7 +114,7 @@ export class Vegetation implements TileLayer {
   }
 
   addTile(tile: StreamedTile): void {
-    const sets = Object.fromEntries(SPECIES.map((s) => [s, { data: tile.scatter[s], matrices: composeMatrices(tile.scatter[s]) }])) as Patch['sets'];
+    const sets = Object.fromEntries(SPECIES.map((s) => [s, { data: tile.scatter[s], matrices: composeMatrices(tile.scatter[s]), hidden: null }])) as Patch['sets'];
     this.patches.set(tileKey(tile.tx, tile.tz), { x: tile.tx * TILE_SIZE + HALF_TILE, z: tile.tz * TILE_SIZE + HALF_TILE, sets });
     this.dirty = true;
   }
@@ -122,6 +122,53 @@ export class Vegetation implements TileLayer {
   removeTile(key: number): void {
     this.patches.delete(key);
     this.dirty = true;
+  }
+
+  /** Hides or shows whatever is rooted at a node key. */
+  hide(key: string, hidden: boolean): void {
+    const [x, z] = key.split(',').map((v) => Number(v) / 10) as [number, number];
+    const patch = this.patches.get(tileKey(tileOf(x), tileOf(z)));
+    if (!patch) return;
+    for (const species of SPECIES) {
+      const set = patch.sets[species];
+      for (let i = 0; i < set.data.length; i += SCATTER_STRIDE) {
+        if (Math.abs(set.data[i]! - x) > 0.06 || Math.abs(set.data[i + 2]! - z) > 0.06) continue;
+        if (hidden) (set.hidden ??= new Set()).add(i);
+        else set.hidden?.delete(i);
+        this.dirty = true;
+        this.cooldown = 0;
+        return;
+      }
+    }
+  }
+
+  /** A free-standing copy of one tree, rooted at the origin of the returned group. */
+  detach(species: Species, scale: number, yaw: number, tint: Color): Group | null {
+    const layer = this.layers.find((l) => l.species === species);
+    if (!layer) return null;
+    const group = new Group();
+    const matrix = new Matrix4().makeRotationY(yaw).scale(new Vector3(scale, scale, scale));
+    for (const source of layer.near.meshes) {
+      const mesh = new InstancedMesh(source.geometry, source.material, 1);
+      mesh.setMatrixAt(0, matrix);
+      mesh.setColorAt(0, tint);
+      mesh.frustumCulled = false;
+      mesh.castShadow = source.castShadow;
+      group.add(mesh);
+    }
+    return group;
+  }
+
+  /** Foliage colour of a tree from the tint stored in its scatter data. */
+  tintAt(species: Species, x: number, z: number): Color {
+    const data = this.patches.get(tileKey(tileOf(x), tileOf(z)))?.sets[species].data ?? new Float32Array();
+    for (let i = 0; i < data.length; i += SCATTER_STRIDE) if (Math.abs(data[i]! - x) < 0.06 && Math.abs(data[i + 2]! - z) < 0.06) {
+      const palette = Math.floor(data[i + 5]!);
+      if (species === 'rock') return (ROCK_TONE[palette] ?? ROCK_TONE[0]).clone();
+      const [a, b] = TINTS[species][Math.min(palette, 3)] ?? TINTS[species][0]!;
+      return a.clone().lerp(b, data[i + 5]! - palette);
+    }
+    return new Color(1, 1, 1);
   }
 
   configure(settings: VegetationSettings): void {
@@ -169,8 +216,9 @@ export class Vegetation implements TileLayer {
     let near = 0;
     let far = 0;
     for (const patch of patches) {
-      const { data, matrices } = patch.sets[l.species];
+      const { data, matrices, hidden } = patch.sets[l.species];
       for (let o = 0, i = 0; o < data.length; o += SCATTER_STRIDE, i += 16) {
+        if (hidden?.has(o)) continue;
         const dx = data[o]! - eye.x;
         const dz = data[o + 2]! - eye.z;
         const d = Math.hypot(dx, dz);

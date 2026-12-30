@@ -110,7 +110,7 @@ export class Lobby {
     for (const b of $('bodies').children) b.setAttribute('aria-pressed', String((b as HTMLButtonElement).value === id));
     const { name, travel } = bodyOf(id);
     $('body-name').textContent = name;
-    $('body-travel').textContent = [...new Set([travel.ground, travel.air])].map(nameOf).join(' · ');
+    $('body-travel').textContent = `${t('destined')}: ${[...new Set([travel.ground, travel.air])].map(nameOf).join(' · ')}`;
     this.handlers.previewBody(id);
   }
 

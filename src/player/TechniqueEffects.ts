@@ -62,13 +62,14 @@ export class TechniqueEffects {
     });
   }
 
-  update(s: CharacterState, dt: number): void {
+  /** `swing` is the length of a stroke, or zero when what is in hand leaves no trace in the air. */
+  update(s: CharacterState, dt: number, swing: number = TECHNIQUES.strike.duration): void {
     const started = s.act !== 'none' && s.actTime < this.last;
     this.last = s.act === 'none' ? Infinity : s.actTime;
     const [fx, fz] = [Math.sin(s.yaw), Math.cos(s.yaw)];
 
-    const slashT = (s.actTime - TECHNIQUES.strike.duration * 0.16) / (TECHNIQUES.strike.duration * 0.7);
-    this.slash.visible = s.act === 'strike' && slashT > 0 && slashT < 1;
+    const slashT = (s.actTime - swing * 0.16) / (swing * 0.7);
+    this.slash.visible = s.act === 'strike' && swing > 0 && slashT > 0 && slashT < 1;
     if (this.slash.visible) {
       this.set(this.slash, slashT);
       this.slash.position.set(s.x, s.y + 1.2, s.z);

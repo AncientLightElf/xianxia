@@ -1,5 +1,5 @@
 import { cultivationOf, qiForLevel } from '../shared/cultivation';
-import { Button, MAX_HEALTH, MAX_STAMINA, qiRate, TECHNIQUES, type CharacterState } from '../shared/motor';
+import { Button, qiRate, TECHNIQUES, type Abilities, type CharacterState } from '../shared/motor';
 import type { InputManager, UiAction } from '../input/InputManager';
 import type { Settings } from '../persistence/settings';
 import { t, setLanguage, type TextKey } from './i18n';
@@ -18,7 +18,13 @@ export interface HudHandlers {
   recall(): void;
   lantern(): void;
   lobby(): void;
+  /** The backpack opened or closed. */
+  bagShown(open: boolean): void;
+  action(action: UiAction): void;
 }
+
+/** Passing conditions shown as small chips under the vitals. */
+export interface Effect { text: TextKey; tone: 'good' | 'bad'; value?: string }
 
 export class Hud {
   private readonly root = $('#hud');
@@ -33,7 +39,8 @@ export class Hud {
   private readonly mapPanel = $('#panel-map');
   private readonly settingsPanel = $('#panel-settings');
   private readonly cultivationPanel = $('#panel-cultivation');
-  private readonly panels = [this.mapPanel, this.settingsPanel, this.cultivationPanel];
+  private readonly bagPanel = $('#panel-bag');
+  private readonly panels = [this.mapPanel, this.settingsPanel, this.cultivationPanel, this.bagPanel];
   private readonly qiRing = $('#ring-qi');
   private readonly level = $('#level');
   private readonly fly = $('#btn-fly');
@@ -65,13 +72,17 @@ export class Hud {
     on('#btn-fullscreen', () => void toggleFullscreen());
     on('#lobby-fullscreen', () => void toggleFullscreen());
     for (const el of document.querySelectorAll('[data-close]')) el.addEventListener('click', () => this.closePanels());
-    for (const p of [this.settingsPanel, this.cultivationPanel]) p.addEventListener('pointerdown', (e) => e.target === p && this.closePanels());
+    for (const p of [this.settingsPanel, this.cultivationPanel]) p.addEventListener('pointerdown', (e) => { if (e.target === p) this.closePanels(); });
 
-    const actions: Record<UiAction, () => void> = {
-      map: () => this.toggleMap(), settings: () => this.toggle(this.settingsPanel), cultivation: () => this.toggle(this.cultivationPanel), close: () => this.closePanels(),
+    on('#btn-bag', () => handlers.action('backpack'));
+    const actions: Partial<Record<UiAction, () => void>> = {
+      map: () => this.toggleMap(), settings: () => this.toggle(this.settingsPanel), cultivation: () => this.toggle(this.cultivationPanel), close: () => {
+        if (this.panelOpen) this.closePanels();
+        else handlers.action('close');
+      },
       recall: handlers.recall, lantern: handlers.lantern, clean: () => this.toggleClean(), perf: () => $<HTMLInputElement>('#set-perf').click(),
     };
-    input.onAction = (action) => actions[action]();
+    input.onAction = (action) => (actions[action] ?? (() => handlers.action(action)))();
     input.onTouch = () => document.body.classList.add('touch');
     if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
     this.bindSettings();
@@ -79,6 +90,16 @@ export class Hud {
 
   get mapOpen(): boolean {
     return !this.mapPanel.hidden;
+  }
+
+  get panelOpen(): boolean {
+    return this.panels.some((p) => !p.hidden);
+  }
+
+  showBag(open: boolean): void {
+    if (open === !this.bagPanel.hidden) return;
+    if (open) this.toggle(this.bagPanel);
+    else this.closePanels();
   }
 
   show(visible: boolean): void {
@@ -96,21 +117,26 @@ export class Hud {
     this.last = '';
   }
 
-  update(s: CharacterState, region: TextKey, temperature: number): void {
+  update(s: CharacterState, region: TextKey, temperature: number, can: Abilities, effects: readonly Effect[], toolLife: number | null, shield: boolean): void {
     // Touch the DOM only when something visible changed.
     const { level, realm, stage, progress } = cultivationOf(s.qi);
-    const [hp, sp, qp] = [Math.round(s.health), Math.round(s.stamina), Math.round(progress * 100)];
+    const [hp, sp, qp] = [Math.round(s.health), Math.round(s.stamina), Math.round(s.spirit)];
     const cooling = [s.waveCooldown / TECHNIQUES.wave.cooldown, s.dashCooldown / TECHNIQUES.dash.cooldown].map((c) => Math.ceil(c * 24) / 24);
     const at = `${Math.round(s.x)}, ${Math.round(s.z)}`;
     const now = new Date();
     const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const reading = this.cultivationPanel.hidden ? '' : `${s.qi.toFixed(0)} ${s.y.toFixed(0)}`;
-    const key = [at, hp, sp, qp, level, s.stance, s.exhausted, s.swimming, region, temperature, clock, reading, this.settings.language, ...cooling].join('|');
+    const chips = effects.map((e) => `${t(e.text)}${e.value ? ` ${e.value}` : ''}`).join('|');
+    const life = toolLife === null ? '' : Math.ceil(toolLife * 50) / 50;
+    const key = [at, hp, sp, qp, level, progress.toFixed(2), s.stance, s.exhausted, s.swimming, region, temperature, clock, reading, this.settings.language, chips, life, shield, can.health, can.wave, can.dash, Boolean(can.flight), ...cooling].join('|');
     if (key === this.last) return;
     this.last = key;
-    this.health.style.transform = `scaleX(${hp / MAX_HEALTH})`;
-    for (const [ring, value, max] of [[this.healthRing, hp, MAX_HEALTH], [this.staminaRing, sp, MAX_STAMINA], [this.qiRing, qp, 100]] as const) {
+    this.health.style.transform = `scaleX(${hp / can.health})`;
+    $('#bar-xp').style.transform = `scaleX(${progress})`;
+    for (const [ring, value, max] of [[this.healthRing, hp, can.health], [this.staminaRing, sp, can.stamina], [this.qiRing, qp, can.spirit]] as const) {
       ring.style.setProperty('--value', String(value / max));
+      ring.dataset.value = String(value);
+      ring.setAttribute('aria-valuemax', String(max));
       ring.setAttribute('aria-valuenow', String(value));
     }
     this.staminaRing.classList.toggle('spent', s.exhausted);
@@ -119,10 +145,18 @@ export class Hud {
     $('#clock').textContent = clock;
     $('#temperature').textContent = `${temperature}°C`;
     this.level.textContent = `Lv.${level}`;
+    $('#effects').replaceChildren(...effects.map((e) => Object.assign(document.createElement('span'), { className: e.tone, textContent: `${t(e.text)}${e.value ? ` ${e.value}` : ''}` })));
+    $('#tool-life').hidden = life === '';
+    $('#tool-life').firstElementChild!.setAttribute('style', `transform:scaleX(${life || 0})`);
 
     const [riding, flying] = [s.stance === 'mounted', s.stance === 'flying'];
     this.mount.classList.toggle('on', riding);
-    this.mount.disabled = !this.mountReady || flying || s.swimming;
+    this.mount.hidden = !this.mountReady;
+    this.mount.disabled = flying;
+    this.fly.hidden = !can.flight;
+    this.wave.hidden = !can.wave;
+    this.dash.hidden = !can.dash;
+    $('#btn-block').hidden = !shield || riding || flying;
     this.fly.classList.toggle('on', flying);
     this.descend.hidden = !flying;
     this.meditate.classList.toggle('on', s.stance === 'meditating');
@@ -142,7 +176,13 @@ export class Hud {
 
   setQuest(found: number, total: number, distance: number | null): void {
     this.questCount.textContent = `${found}/${total}`;
-    this.quest.textContent = distance === null ? t('exploreDone') : `${t('unknown')} · ${distance} m`;
+    this.quest.textContent = distance === null ? t('exploreDone') : `${distance} m`;
+  }
+
+  setGoal(text: string, progress: readonly [number, number] | null): void {
+    const count = progress ? `${progress[0]}/${progress[1]}` : '';
+    if ($('#goal-text').textContent !== text) $('#goal-text').textContent = text;
+    if ($('#goal-count').textContent !== count) $('#goal-count').textContent = count;
   }
 
   /** Shows a title across the view, with an optional smaller line above it. */
@@ -163,14 +203,16 @@ export class Hud {
     for (const p of this.panels) p.hidden = p !== panel || !p.hidden;
     if (!panel.hidden) document.exitPointerLock?.();
     this.last = '';
+    this.handlers.bagShown(!this.bagPanel.hidden);
   }
 
   private toggleClean(): void {
     $('#btn-eye').setAttribute('aria-pressed', String(this.root.classList.toggle('clean')));
   }
 
-  private closePanels(): void {
+  closePanels(): void {
     for (const p of this.panels) p.hidden = true;
+    this.handlers.bagShown(false);
   }
 
   private bindSettings(): void {
@@ -198,6 +240,12 @@ export class Hud {
       s.sensitivity = Number(sensitivity.value);
       changed();
     });
+    const sound = $<HTMLInputElement>('#set-sound');
+    sound.value = String(s.sound);
+    sound.addEventListener('input', () => {
+      s.sound = Number(sound.value);
+      changed();
+    });
     const follow = $<HTMLInputElement>('#set-follow');
     follow.checked = s.autoFollow;
     follow.addEventListener('change', () => {
@@ -217,6 +265,8 @@ export async function toggleFullscreen(force = false): Promise<void> {
     }
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape');
+    // Lets Ctrl+W descend instead of closing the tab where the browser allows it.
+    await (navigator as Navigator & { keyboard?: { lock(keys: string[]): Promise<void> } }).keyboard?.lock(['KeyW', 'ControlLeft', 'Escape']);
   } catch {
     // Unsupported on iPhone Safari and in some embeds; the game is fully playable without it.
   }

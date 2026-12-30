@@ -1,4 +1,5 @@
 import type { CharacterState } from '../shared/motor';
+import type { SurvivalState } from '../shared/survival/state';
 
 export const SAVE_VERSION = 1;
 export const MAX_CHARACTERS = 3;
@@ -13,8 +14,10 @@ export interface CharacterRecord {
   /** Which of the playable bodies this character wears. */
   body: string;
   /** Null until the character first enters the world. */
-  state: Pick<CharacterState, 'x' | 'y' | 'z' | 'yaw' | 'health' | 'stamina' | 'qi' | 'stance'> | null;
+  state: Pick<CharacterState, 'x' | 'y' | 'z' | 'yaw' | 'health' | 'stamina' | 'qi' | 'stance'> & { spirit?: number } | null;
   discovered: string[];
+  /** Bag, equipment, buildings and mounts. Absent on characters from before the survival age; checked by `parseSurvival`. */
+  survival?: SurvivalState;
   savedAt: number;
 }
 
@@ -43,8 +46,9 @@ export function parseRecord(value: unknown): CharacterRecord | null {
   return {
     ...createRecord(r.name.slice(0, NAME_LENGTH.max), typeof r.body === 'string' ? r.body : DEFAULT_BODY),
     ...(typeof r.id === 'string' && { id: r.id }),
-    state: s && { x: s.x, y: s.y, z: s.z, yaw: s.yaw, health: s.health, stamina: s.stamina, qi: Number.isFinite(s.qi) ? Math.max(0, s.qi) : 0, stance: s.stance === 'flying' ? 'flying' : 'foot' },
+    state: s && { x: s.x, y: s.y, z: s.z, yaw: s.yaw, health: s.health, stamina: s.stamina, qi: Number.isFinite(s.qi) ? Math.max(0, s.qi) : 0, stance: s.stance === 'flying' ? 'flying' : 'foot', ...(Number.isFinite(s.spirit) && { spirit: s.spirit! }) },
     discovered: r.discovered.filter((d) => typeof d === 'string'),
+    ...(r.survival && typeof r.survival === 'object' && { survival: r.survival }),
     savedAt: Number(r.savedAt) || 0,
   };
 }

@@ -20,7 +20,13 @@ import { LANDMARKS } from '../shared/layout';
 import { damp } from '../shared/math';
 import { Lobby } from '../ui/Lobby';
 import { Button, createCharacter, type CharacterState } from '../shared/motor';
-import { Hud } from '../ui/Hud';
+import { IconStudio } from '../survival/IconStudio';
+import { Survival } from '../survival/Survival';
+import { itemOf } from '../shared/survival/items';
+import { MOUNTS, type MountId } from '../shared/survival/beasts';
+import { Hud, type Effect } from '../ui/Hud';
+import { SurvivalUi, type Tab } from '../ui/SurvivalUi';
+import type { UiAction } from '../input/InputManager';
 import { t, type TextKey } from '../ui/i18n';
 import { MapView } from '../ui/MapView';
 import { TouchControls } from '../ui/TouchControls';
@@ -66,6 +72,7 @@ interface World {
   exploration: Exploration;
   effects: TechniqueEffects;
   lanterns: SkyLanterns;
+  survival: Survival;
   stage: LobbyScene;
 }
 
@@ -101,6 +108,8 @@ export class Game {
   private readonly bootTime: TimeOfDay;
   private region: TextKey | null = null;
   private temperature = 20;
+  private ui!: SurvivalUi;
+  private readonly footing = { at: (x: number, z: number, y: number) => this.world!.collision.groundAt(x, z, y, 0), resolve: (spot: { x: number; z: number }, y: number) => this.world!.collision.resolve(spot, y, 0.6, 1.6, 0.6) };
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly settings: Settings) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
@@ -134,6 +143,8 @@ export class Game {
       recall: () => this.recall(),
       lantern: () => this.releaseLantern(),
       lobby: () => this.openLobby(),
+      bagShown: (open) => { if (!open) this.ui?.close(); },
+      action: (a) => this.act(a),
     });
     this.input.enabled = false;
 
@@ -175,7 +186,21 @@ export class Game {
       else this.scene.add(steed.root);
       this.quality.settle(2);
     });
-    const streamer = new TileStreamer(collision, [maps, terrain, vegetation, architecture, monuments]);
+    const streamer = new TileStreamer(collision, [maps, terrain, vegetation, architecture, monuments, { addTile: (tile) => survival.resources.addTile(tile), removeTile: (key) => survival.resources.removeTile(key) }]);
+    const survival = new Survival(this.scene, collision, vegetation, environment, material, this.quality.preset.shadowMap > 0, {
+      loot: (stack) => this.ui.loot(stack), tell: (text, tone, detail) => this.ui.tell(text, tone, detail), changed: () => this.ui.changed(), open: (b) => this.ui.open(b), number: (at, n, tone) => this.ui.number(at, n, tone),
+    });
+    survival.sounds.setVolume(this.settings.sound);
+    this.ui = new SurvivalUi(() => survival, new IconStudio(this.renderer, survival.material, material), {
+      show: (open) => this.hud.showBag(open),
+      leave: () => this.hud.closePanels(),
+      order: (order, kind) => this.order(order, kind),
+      orderOf: (kind) => { const steed = this.stable.of(kind); return steed?.root.visible ? steed.order : null; },
+      steed: (kind) => this.chooseSteed(kind),
+      feedMount: (kind, item) => survival.feedMount(kind, item),
+      face: () => this.assets.url(`face-${this.body.id}.webp`),
+    });
+    this.ui.onInteract = () => this.act('interact');
     const view = new PlayerView(hero, environment, body);
     this.roster = roster;
     const player = new LocalPlayer(collision);
@@ -188,7 +213,7 @@ export class Game {
     const stage = new LobbyScene(noise, material, this.fog);
 
     this.scene.add(terrain.group, water.mesh, grass.mesh, vegetation.group, architecture.group, monuments.group, scenery.group, effects.group, lanterns.group, sky.mesh);
-    this.world = { collision, streamer, terrain, water, grass, vegetation, architecture, monuments, scenery, player, view, camera, map, exploration, effects, lanterns, stage };
+    this.world = { collision, streamer, terrain, water, grass, vegetation, architecture, monuments, scenery, player, view, camera, map, exploration, effects, lanterns, survival, stage };
     this.lobby = new Lobby(roster, {
       changed: () => this.selectCharacter(),
       previewBody: (id) => void this.wear(id),
@@ -218,8 +243,9 @@ export class Game {
 
   private selectCharacter(): void {
     const w = this.world!;
-    const { state, discovered, body, name } = this.lobby.selected;
+    const { state, discovered, body, name, survival } = this.lobby.selected;
     w.player = new LocalPlayer(w.collision, state ?? {});
+    w.survival.adopt(survival, state !== null && !survival, body, w.player);
     w.exploration = new Exploration(discovered);
     w.map.setDiscovered(w.exploration.found);
     void this.wear(body);
@@ -246,10 +272,12 @@ export class Game {
       await new Promise((r) => setTimeout(r));
     }
     await this.dressing;
+    void this.saddle();
     settleOnGround(w.player.state, w.collision);
     this.scene.add(w.view.root);
     for (const steed of this.stable.all) this.scene.add(steed.root);
     this.stable.hide();
+    while (w.survival.resources.prepare());
     w.camera = new FollowCamera(w.player.state.yaw);
     w.camera.camera.layers.enable(NO_REFLECT_LAYER);
     w.camera.resize(this.canvas.clientWidth, this.canvas.clientHeight);
@@ -276,6 +304,7 @@ export class Game {
     this.input.enabled = false;
     this.hud.show(false);
     this.mode = 'lobby';
+    void this.stable.outfit(this.body.travel);
     w.stage.adopt(w.view, this.stable);
     this.selectCharacter();
     this.lobby.show(true);
@@ -295,11 +324,62 @@ export class Game {
     });
   }
 
+  /** Brings the chosen mounts into the stable. Without one of its own, a sword or staff carries the flight. */
+  private async saddle(): Promise<void> {
+    const { riding } = this.world!.survival.state;
+    await this.stable.outfit({ ground: riding.ground, air: riding.flying ?? (this.body.staff ? 'staff' : 'sword'), water: riding.aquatic });
+  }
+
+  private chooseSteed(kind: MountId): void {
+    const { state } = this.world!.survival;
+    const slot = MOUNTS[kind].class;
+    state.riding[slot] = kind;
+    if (kind === 'lion') state.riding.ground = kind;
+    else if (slot === 'ground' && state.riding.flying === 'lion') state.riding.flying = null;
+    this.world!.survival.touch();
+    this.saddle().catch((error: unknown) => console.error('Steed failed to load', kind, error));
+  }
+
+  private order(order: 'follow' | 'stay' | 'wander' | 'dismiss', kind: MountId): void {
+    const { survival, player } = this.world!;
+    const steed = this.stable.of(kind);
+    if (order === 'dismiss') {
+      if (steed) steed.root.visible = false;
+      if (MOUNTS[kind].class === 'flying') {
+        // Without a flying mount the cultivator's own sword takes over again.
+        survival.state.riding.flying = null;
+        if (survival.state.riding.ground === kind) survival.state.riding.ground = null;
+        void this.saddle();
+      }
+      if (player.state.stance === 'mounted') player.state.stance = 'foot';
+      survival.touch();
+    } else if (steed) {
+      steed.order = order;
+      if (!steed.root.visible && player.state.stance === 'foot') steed.summon(player.view, this.footing);
+    }
+  }
+
+  /** Everything the keyboard, the mouse or a button can ask for beyond the panels of the HUD itself. */
+  private act(action: UiAction): void {
+    const w = this.world;
+    if (!w || this.mode !== 'world') return;
+    const g = w.survival;
+    const tab: Partial<Record<UiAction, Tab>> = { backpack: 'backpack', craft: 'craft', build: 'build' };
+    if (action.startsWith('slot')) g.select(Number(action.slice(4)));
+    else if (tab[action]) {
+      if (g.mode && action === 'build') g.setMode(null);
+      else if (this.ui.isOpen) this.hud.showBag(false);
+      else this.ui.open(tab[action]!);
+    } else if (action === 'rotate') g.rotate();
+    else if (action === 'close' || action === 'secondary') g.setMode(null);
+    else if (action === 'interact' && g.interact() === 'gather') this.input.tap(Button.Gather);
+  }
+
   private recall(): void {
     if (this.mode !== 'world') return;
     const { state } = this.world!.player;
-    const { seq, held, qi, health, stamina } = state;
-    Object.assign(state, createCharacter(), { seq, held, qi, health, stamina });
+    const { seq, held, qi, health, stamina, spirit, falls } = state;
+    Object.assign(state, createCharacter(), { seq, held, qi, health, stamina, spirit, falls });
     this.hud.announce(t('recalled'));
   }
 
@@ -327,7 +407,7 @@ export class Game {
       this.quality.settle(2);
     });
     if (this.quality.preset.heroHd && this.body.detailed) tasks.push(this.wear(this.body.id, true));
-    tasks.push(this.stable.outfit(this.body.travel));
+    if (this.mode === 'lobby') tasks.push(this.stable.outfit(this.body.travel));
     for (const r of await Promise.allSettled(tasks)) if (r.status === 'rejected') console.error('Streaming asset failed', r.reason);
   }
 
@@ -336,7 +416,7 @@ export class Game {
     const body = bodyOf(id);
     if (body === this.body && !refresh) return this.dressing;
     this.body = body;
-    if (!refresh) this.stable.outfit(body.travel).catch((error: unknown) => console.error('Steed failed to load', body.id, error));
+    if (!refresh && this.mode === 'lobby') this.stable.outfit(body.travel).catch((error: unknown) => console.error('Steed failed to load', body.id, error));
     return (this.dressing = this.dress(body).catch((error: unknown) => console.error('Body failed to load', body.id, error)));
   }
 
@@ -390,15 +470,19 @@ export class Game {
     const w = this.world!;
     this.time += dt;
     const input = this.input.poll();
-    if (!this.stable.ground) input.buttons &= ~Button.Mount;
+    if (this.hud.panelOpen) input.buttons = 0;
+    if (!this.stable.carrying('mounted', w.player.state.swimming)) input.buttons &= ~Button.Mount;
+    w.survival.filter(input);
     w.camera.autoFollow = this.settings.autoFollow && document.body.classList.contains('touch');
     w.player.update(input, w.camera.yaw, dt);
     const s = w.player.view;
-    this.stable.update(s, dt, (x, z, y) => w.collision.groundAt(x, z, y, 0));
-    w.view.update(s, dt, this.stable.carrying(s.stance));
-    w.effects.update(s, dt);
+    this.stable.update(s, dt, this.footing);
+    const carrier = this.stable.carrying(s.stance, s.swimming);
+    w.view.update(s, dt, carrier);
+    w.effects.update(s, dt, w.survival.trace);
     w.lanterns.update(dt);
-    w.camera.update(input, s, w.collision, dt, this.stable.carrying(s.stance)?.spec);
+    w.camera.update(input, s, w.collision, dt, carrier?.spec);
+    w.survival.update(dt, this.time, this.temperature, w.camera, w.view);
 
     const eye = w.camera.camera.position;
     const dir = w.camera.camera.getWorldDirection(this.lookDir);
@@ -436,12 +520,28 @@ export class Game {
       this.temperature = temperatureAt(s.x, s.y, s.z);
       this.hud.setQuest(e.found.size, LANDMARKS.length, e.nearest ? e.distance : null);
     }
-    this.hud.setMountReady(this.stable.ground !== null);
-    this.hud.update(s, (w.exploration.current as TextKey | null) ?? this.region ?? 'sea', this.temperature);
+    this.hud.setMountReady(this.stable.carrying('mounted', s.swimming) !== null);
+    const { survival: g } = w;
+    const tool = g.hand.stack;
+    this.hud.update(s, (w.exploration.current as TextKey | null) ?? this.region ?? 'sea', this.temperature, g.abilities, this.effects(), tool?.d !== undefined ? tool.d / itemOf(tool.id).durability! : null, g.abilities.block);
+    const goal = g.goal;
+    this.hud.setGoal(goal ? t(goal.id as TextKey) : t('allGoals'), goal?.progress?.(g.state) ?? null);
+    this.ui.update(dt, w.camera.camera, this.canvas.clientWidth, this.canvas.clientHeight);
     w.map.update(s, w.exploration.nearest, this.hud.mapOpen);
 
     this.sinceSave += dt;
     if (this.sinceSave > SAVE_INTERVAL) this.save();
+  }
+
+  private effects(): Effect[] {
+    const g = this.world!.survival;
+    return [
+      ...(g.cold ? [{ text: 'fxCold', tone: 'bad' } as const] : []),
+      ...(g.state.warm > 0 ? [{ text: 'fxWarm', tone: 'good', value: `${Math.ceil(g.state.warm / 10) * 10}s` } as const] : []),
+      ...(g.load > g.limit ? [{ text: 'fxHeavy', tone: 'bad' } as const] : []),
+      ...(g.nearFire ? [{ text: 'fxFire', tone: 'good' } as const] : []),
+      ...(g.comfort > 2 ? [{ text: 'fxHome', tone: 'good', value: `+${g.comfort}` } as const] : []),
+    ];
   }
 
   private waterNear(x: number, z: number): boolean {
@@ -527,6 +627,7 @@ export class Game {
   private onSettings(s: Settings): void {
     saveSettings(s);
     this.input.sensitivity = s.sensitivity;
+    this.world?.survival.sounds.setVolume(s.sound);
     this.quality.targetFps = s.fpsCap;
     if (s.quality !== this.quality.mode) this.quality.setMode(s.quality);
     if (this.world) this.world.map.setDiscovered(this.world.exploration.found);
@@ -541,10 +642,12 @@ export class Game {
     this.sinceSave = 0;
     const w = this.world;
     if (!w || this.mode !== 'world') return;
-    const { x, y, z, yaw, health, stamina, qi, stance, grounded, swimming } = w.player.state;
+    const { x, y, z, yaw, health, stamina, qi, spirit, stance, grounded, swimming } = w.player.state;
     const flying = stance === 'flying';
-    if (!grounded && !swimming && !flying) return;
-    Object.assign(this.lobby.selected, { state: { x, y, z, yaw, health, stamina, qi, stance: flying ? 'flying' : 'foot' }, discovered: [...w.exploration.found], savedAt: Date.now() });
+    // Mid-air the last firm place is kept, but what was gathered or built is never left behind.
+    const last = this.lobby.selected.state;
+    const state = grounded || swimming || flying || !last ? { x, y, z, yaw, health, stamina, qi, spirit, stance: flying ? 'flying' : 'foot' } : { ...last, qi };
+    Object.assign(this.lobby.selected, { state, survival: w.survival.state, discovered: [...w.exploration.found], savedAt: Date.now() });
     void this.store.save(this.roster);
   }
 }
