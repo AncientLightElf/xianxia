@@ -28,6 +28,10 @@ Hasilnya folder statis `dist/` dengan path relatif, jadi bisa ditaruh di hosting
 npm run preview
 ```
 
+### GitHub Pages
+
+`.github/workflows/pages.yml` menguji, mem-build, dan men-deploy setiap push. Sekali saja di awal: **Settings → Pages → Source: GitHub Actions**. Alamatnya https://ancientlightelf.github.io/xianxia/.
+
 | Script | Fungsi |
 | --- | --- |
 | `npm test` | Uji terrain, tile, dan motor karakter (berjalan di semua jalan, dua arah) |
