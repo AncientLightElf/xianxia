@@ -7,6 +7,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { dequantize, prune, unpartition } from '@gltf-transform/functions';
 import { attach } from './attach-rig.mjs';
+import { bakeFactor, bakeTint } from './bake-tint.mjs';
 import { io, out, triangles } from './lib.mjs';
 
 const { CLIPS, CLAY_OUT, FROM } = process.env;
@@ -17,7 +18,7 @@ const clay = (id, label, tall) => [label, { ...raw(id), clips: id, ...(tall && {
 /** folder -> [file name, source; `tall` scales height-1 sculpts to metres, `clay` names their full-size textures] */
 const MODELS = {
   '1-Characters': [
-    ['Renegade_Immortal', { ...own('player-hd.glb'), clips: 'player-hd' }], ['Azure_Disciple', { ...own('hero-azure.glb'), clips: 'hero-azure', clay: 'qinglan_concept' }], ['Midnight_Blade', { ...own('hero-crimson.glb'), clips: 'hero-crimson', clay: 'oath_4' }],
+    ['Renegade_Immortal', { ...own('player-hd.glb'), clips: 'player-hd', tinted: (u, v) => u > 0.375 && v > 0.625 }], ['Azure_Disciple', { ...own('hero-azure.glb'), clips: 'hero-azure', clay: 'qinglan_concept' }], ['Midnight_Blade', { ...own('hero-crimson.glb'), clips: 'hero-crimson', clay: 'oath_4' }],
     ['Shadow_Sword_Lord', { ...own('hero-shadow.glb'), clips: 'hero-shadow', clay: 'wb_shadow_sword_lord' }], ['Wandering_Swordsaint', { ...own('hero-wanderer.glb'), clips: 'hero-wanderer', clay: 'wb_rogue_swordmaster' }],
     ['Mirror_Sage', { ...own('hero-mirror.glb'), clips: 'hero-mirror', clay: 'myth_mirror' }],
   ],
@@ -26,7 +27,7 @@ const MODELS = {
     clay('bandit', 'Bamboo_Bandit'), clay('twin', 'Twin_Raider'), clay('reaver', 'Mine_Reaver'), clay('scribe', 'Mirror_Scribe'), clay('fiend', 'Wood_Fiend'),
   ],
   '3-Mounts': [
-    ['Spirit_Horse', { ...own('horse.glb'), scale: 0.0112 }], ['Sacred_Stag', { ...own('valley-spirit.glb'), clips: 'valley-spirit', clay: 'valley_spirit', tall: 2.3 }], ['Frost_Wolf_King', { ...own('frost-wolf.glb'), clips: 'frost-wolf', clay: 'wb_frost_wolf_king', tall: 1.85 }],
+    ['Spirit_Horse', { ...own('horse.glb'), nested: true, tall: 0.0112 }], ['Sacred_Stag', { ...own('valley-spirit.glb'), clips: 'valley-spirit', clay: 'valley_spirit', tall: 2.3 }], ['Frost_Wolf_King', { ...own('frost-wolf.glb'), clips: 'frost-wolf', clay: 'wb_frost_wolf_king', tall: 1.85 }],
     ['Celestial_Winged_Lion', { ...own('cloud-lion.glb'), clips: 'cloud-lion', clay: 'cloud_boss', tall: 2.5 }], ['Auspicious_Sky_Beast', { ...own('sky-beast.glb'), clips: 'sky-beast', clay: 'sky_beast', tall: 2.1 }],
     ['Void_Roc', { ...own('void-roc.glb'), clips: 'void-roc', clay: 'wb_void_roc_lord', tall: 3.6 }], ['Wraith_Dragon', { ...raw('dragon'), clips: 'wraith', tall: 0.95 }],
   ],
@@ -71,11 +72,48 @@ async function settle(doc, clayName) {
   packed.forEach((m, i) => binds.setElement(i, times(m, back)));
 }
 
+/** The horse hangs below empty nodes that cancel out; only its skeleton is kept, and its gaits get the names the others use. */
+async function flatten(doc) {
+  await doc.transform(dequantize());
+  const root = doc.getRoot();
+  const joints = new Set(root.listSkins()[0].listJoints());
+  const top = [...joints].find((j) => !joints.has(j.getParentNode()));
+  const [scene] = root.listScenes();
+  const meshes = root.listNodes().filter((n) => n.getMesh());
+  for (const clip of root.listAnimations()) {
+    clip.setName({ idle: 'Idle', walk: 'Walk', gallop: 'Run' }[clip.getName()]);
+    for (const c of clip.listChannels()) if (!joints.has(c.getTargetNode())) c.dispose();
+  }
+  for (const n of [top, ...meshes]) scene.addChild(n);
+  for (const n of root.listNodes()) if (!joints.has(n) && !n.getMesh()) n.dispose();
+  for (const node of meshes) unscale(node);
+}
+
+/** The packed file keeps its unpacking step in the bind matrices; this moves it into the vertices, where importers look for it. The first joint sits at the origin. */
+function unscale(node) {
+  const skin = node.getSkin();
+  const binds = skin.getInverseBindMatrices();
+  const m = binds.getElement(0, []);
+  const k = Math.hypot(m[0], m[1], m[2]);
+  for (const prim of node.getMesh().listPrimitives()) {
+    const at = prim.getAttribute('POSITION');
+    for (let i = 0; i < at.getCount(); i++) at.setElement(i, at.getElement(i, []).map((v, c) => v * k + m[12 + c]));
+  }
+  for (let i = 0; i < binds.getCount(); i++) {
+    const b = binds.getElement(i, []).map((v, c) => (c < 12 ? v / k : v));
+    for (let r = 0; r < 3; r++) b[12 + r] -= b[r] * m[12] + b[4 + r] * m[13] + b[8 + r] * m[14];
+    binds.setElement(i, b);
+  }
+}
+
 function resize(doc, k) {
   const root = doc.getRoot();
   const grow = (accessor, from = 0) => { const v = []; for (let i = 0; i < accessor.getCount(); i++) { accessor.getElement(i, v); for (let c = from; c < from + 3; c++) v[c] *= k; accessor.setElement(i, v); } };
   for (const a of new Set(root.listMeshes().flatMap((m) => m.listPrimitives()).map((p) => p.getAttribute('POSITION')))) grow(a);
-  for (const s of root.listSkins()) { grow(s.getInverseBindMatrices(), 12); for (const j of s.listJoints()) j.setTranslation(j.getTranslation().map((v) => v * k)); }
+  for (const s of root.listSkins()) grow(s.getInverseBindMatrices(), 12);
+  for (const j of new Set(root.listSkins().flatMap((s) => s.listJoints()))) j.setTranslation(j.getTranslation().map((v) => v * k));
+  const moves = root.listAnimations().flatMap((a) => a.listChannels()).filter((c) => c.getTargetPath() === 'translation').map((c) => c.getSampler().getOutput());
+  for (const a of new Set(moves)) grow(a);
 }
 
 async function textures(doc, clayName) {
@@ -124,16 +162,23 @@ for (const [group, models] of Object.entries(MODELS)) {
     const doc = await io.read(m.from);
     const root = doc.getRoot();
     if (m.rig) await attach(doc, m.rig);
-    else if (!m.scale) { await doc.transform(dequantize()); await settle(doc, group.startsWith('1') ? m.clay : undefined); }
-    else await doc.transform(dequantize());
+    else if (m.nested) await flatten(doc);
+    else { await doc.transform(dequantize()); await settle(doc, group.startsWith('1') ? m.clay : undefined); }
     const k = m.tall ?? 1;
     if (k !== 1) resize(doc, k);
     if (m.clips) await animate(doc, path.join(CLIPS, listed.find((f) => f.endsWith(`.${m.clips}.json`))), k);
     await textures(doc, m.clay);
+    if (m.tinted) await bakeTint(doc, m.tinted);
+    for (const mat of root.listMaterials()) await bakeFactor(mat);
+    const materials = root.listMaterials();
+    materials.forEach((mat, i) => {
+      const own = materials.length > 1 ? `${label}_${i + 1}` : label;
+      mat.setName(own);
+      for (const [role, t] of [['Emissive', mat.getEmissiveTexture()], ['ORM', mat.getOcclusionTexture()], ['ORM', mat.getMetallicRoughnessTexture()], ['Normal', mat.getNormalTexture()], ['BaseColor', mat.getBaseColorTexture()]]) t?.setName(`${own}_${role}`);
+    });
     const scene = root.listScenes()[0].setName(label);
     const top = doc.createNode(label);
     for (const child of scene.listChildren()) top.addChild(child);
-    if (m.scale) top.setScale([m.scale, m.scale, m.scale]);
     scene.addChild(top);
     // A skinned mesh ignores the nodes above it, so it stands beside its skeleton.
     for (const node of root.listNodes()) if (node.getMesh() && node.getSkin()) scene.addChild(node.setMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
